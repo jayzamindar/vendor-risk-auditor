@@ -26,6 +26,7 @@ This document serves as the centralized, immutable incident and debugging ledger
 |---|---|---|---|---|
 | 2026-12-11 / Phase 0.0 (Project Initialized) | `GEMINI.md`, `Enterprise_Blueprint.md` | Initialized project governance suite from universal template for `vendor-risk-auditor`. | Fresh project initialization via `init_project.py`. | Master constitutional invariants and 12-phase roadmap seeded; ready for Phase 0.1 Forensic Audit. |
 | 2026-12-11 / Phase 0 (`0.1–0.9`) | `Blueprint_Repo_Baseline_AuditReport.md`, `docs/{PRD,TRD,URD,ARCHITECTURE}.md`, `README.md`, `CHEATSHEET.md` | Completed Phase 0 specs, architecture diagrams (`0.–3.`, `1a–1f`), and navigation hub. | Pre-code docs-only phase; replaced template placeholders and ghost-dependency notes with verified TPRM stack. | All relative Markdown links verified (`missing_links=[]`), zero `"TBD"`/`"Planned"` placeholders, and 4-tier HITL semantic colors aligned. |
+| 2026-12-11 / CI Fix (`ADV-006`) | `src/vendor_risk_auditor/ingestion/pdf_worker.py`, `tests/test_pdf_isolation.py` | Linux GitHub Actions `MemoryError` hang in isolated `pypdf` child worker processes. | `resource.RLIMIT_AS` at `512MB` starved 64-bit Linux virtual `mmap` shared-library allocations in Python 3.13/3.14 child processes. | Replaced `RLIMIT_AS` with `RLIMIT_DATA` (with container hard-limit clamping) and added explicit `psutil` / `/proc/self/statm` physical RSS ceiling enforcement (`<= 512MB`, quarantining as `HOSTILE_OR_MALFORMED_DOCUMENT` on breach) + regression tests in `tests/test_pdf_isolation.py`. |
 
 ---
 

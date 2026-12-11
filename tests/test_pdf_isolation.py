@@ -269,3 +269,77 @@ def test_pdf_worker_abnormal_exit_fails_closed(monkeypatch: pytest.MonkeyPatch) 
     result = extract_pdf_isolated(_build_pdf_bytes(num_pages=1), timeout_sec=5.0)
     assert result.quarantined is True
     assert result.quarantine_reason == "HOSTILE_OR_MALFORMED_DOCUMENT"
+
+
+def test_posix_memory_limit_uses_rlimit_data_not_rlimit_as(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POSIX memory helper must configure RLIMIT_DATA (never RLIMIT_AS) and clamp hard limits."""
+    import sys
+    import types
+
+    from vendor_risk_auditor.ingestion.pdf_worker import _configure_posix_memory_limit
+
+    recorded: list[tuple[int, tuple[int, int]]] = []
+    fake_resource = types.SimpleNamespace(
+        RLIMIT_DATA=2,
+        RLIMIT_AS=9,
+        RLIM_INFINITY=-1,
+        getrlimit=lambda _res: (-1, -1),
+        setrlimit=lambda res, limits: recorded.append((res, limits)),
+    )
+    monkeypatch.setitem(sys.modules, "resource", fake_resource)
+
+    _configure_posix_memory_limit(512)
+    expected_bytes = 512 * 1024 * 1024
+    assert recorded == [(2, (expected_bytes, expected_bytes))]
+
+    # Verify container hard-limit clamping when hard < requested 512MB.
+    recorded.clear()
+    cap_bytes = 256 * 1024 * 1024
+    fake_resource.getrlimit = lambda _res: (cap_bytes, cap_bytes)
+    _configure_posix_memory_limit(512)
+    assert recorded == [(2, (cap_bytes, cap_bytes))]
+
+
+def test_rss_ceiling_enforced_and_quarantined(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Physical RSS > 512MB raises MemoryError and quarantines as HOSTILE_OR_MALFORMED_DOCUMENT."""
+    import queue
+    import sys
+    import types
+
+    from vendor_risk_auditor.ingestion.pdf_worker import (
+        _enforce_rss_ceiling,
+        _pdf_worker_entrypoint,
+    )
+
+    class _FakeProcess:
+        def __init__(self, rss_bytes: int) -> None:
+            self._rss = rss_bytes
+
+        def memory_info(self) -> Any:
+            return types.SimpleNamespace(rss=self._rss)
+
+    # Exactly 512MB is allowed.
+    monkeypatch.setitem(
+        sys.modules,
+        "psutil",
+        types.SimpleNamespace(Process=lambda: _FakeProcess(512 * 1024 * 1024)),
+    )
+    _enforce_rss_ceiling(512)
+
+    # 513MB breaches the 512MB physical RSS ceiling and quarantines the worker.
+    monkeypatch.setitem(
+        sys.modules,
+        "psutil",
+        types.SimpleNamespace(Process=lambda: _FakeProcess(513 * 1024 * 1024)),
+    )
+    with pytest.raises(MemoryError, match="exceeds 512MB ceiling"):
+        _enforce_rss_ceiling(512)
+
+    q_oom: queue.Queue[dict[str, Any]] = queue.Queue()
+    _pdf_worker_entrypoint(_build_pdf_bytes(num_pages=1), 10, 10_000, 512, q_oom)
+    payload = q_oom.get_nowait()
+    assert payload["quarantined"] is True
+    assert payload["quarantine_reason"] == "HOSTILE_OR_MALFORMED_DOCUMENT"
+    assert "MemoryError" in payload["error"]

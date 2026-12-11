@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib
 import io
 import multiprocessing
+import os
 import re
 import threading
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,6 +76,62 @@ def _has_forbidden_active_content(pdf_bytes: bytes, reader: Any) -> str | None:
     return None
 
 
+def _configure_posix_memory_limit(max_memory_mb: int) -> None:
+    """Configure POSIX RLIMIT_DATA heap cap without blocking 64-bit shared-library mmap."""
+    try:
+        import resource  # noqa: PLC0415
+    except ImportError:
+        return
+
+    rlimit_data = getattr(resource, "RLIMIT_DATA", None)
+    setrlimit_fn = getattr(resource, "setrlimit", None)
+    if rlimit_data is None or not callable(setrlimit_fn):
+        return
+
+    limit_bytes = max_memory_mb * 1024 * 1024
+    getrlimit_fn = getattr(resource, "getrlimit", None)
+    rlim_infinity = getattr(resource, "RLIM_INFINITY", -1)
+    if callable(getrlimit_fn):
+        _soft, hard = getrlimit_fn(rlimit_data)
+        if hard != rlim_infinity and limit_bytes > hard:
+            limit_bytes = int(hard)
+    setrlimit_fn(rlimit_data, (limit_bytes, limit_bytes))
+
+
+def _get_process_rss_bytes() -> int | None:
+    """Return current process physical RSS in bytes via psutil or /proc/self/statm."""
+    try:
+        psutil_mod = importlib.import_module("psutil")
+        return int(psutil_mod.Process().memory_info().rss)
+    except Exception:
+        pass
+
+    statm_path = Path("/proc/self/statm")
+    if statm_path.exists():
+        try:
+            parts = statm_path.read_text(encoding="utf-8").split()
+            sysconf_fn = getattr(os, "sysconf", None)
+            if len(parts) >= 2 and callable(sysconf_fn):
+                page_size = int(sysconf_fn("SC_PAGE_SIZE"))
+                return int(parts[1]) * page_size
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+    return None
+
+
+def _enforce_rss_ceiling(max_memory_mb: int) -> None:
+    """Raise MemoryError if physical RSS exceeds max_memory_mb."""
+    rss_bytes = _get_process_rss_bytes()
+    if rss_bytes is None:
+        return
+    limit_bytes = max_memory_mb * 1024 * 1024
+    if rss_bytes > limit_bytes:
+        rss_mb = rss_bytes / (1024 * 1024)
+        raise MemoryError(
+            f"PDF worker physical RSS {rss_mb:.1f}MB exceeds {max_memory_mb}MB ceiling."
+        )
+
+
 def _pdf_worker_entrypoint(
     pdf_bytes: bytes,
     max_pages: int,
@@ -82,20 +141,13 @@ def _pdf_worker_entrypoint(
 ) -> None:
     """Child-process entrypoint executed via multiprocessing 'spawn'."""
     try:
-        try:
-            import resource  # noqa: PLC0415
-
-            rlimit_as = getattr(resource, "RLIMIT_AS", None)
-            setrlimit_fn = getattr(resource, "setrlimit", None)
-            if rlimit_as is not None and callable(setrlimit_fn):
-                limit_bytes = max_memory_mb * 1024 * 1024
-                setrlimit_fn(rlimit_as, (limit_bytes, limit_bytes))
-        except ImportError:
-            pass
+        _configure_posix_memory_limit(max_memory_mb)
+        _enforce_rss_ceiling(max_memory_mb)
 
         from pypdf import PdfReader  # noqa: PLC0415
 
         reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
+        _enforce_rss_ceiling(max_memory_mb)
         if reader.is_encrypted:
             result_queue.put(
                 {
@@ -136,6 +188,7 @@ def _pdf_worker_entrypoint(
             if "/Annots" in page:
                 del page["/Annots"]
             extracted = page.extract_text() or ""
+            _enforce_rss_ceiling(max_memory_mb)
             canonical = _sanitize_page_text(extracted)
             total_chars += len(canonical)
             if total_chars > max_chars:
