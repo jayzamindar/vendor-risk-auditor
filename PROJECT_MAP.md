@@ -24,8 +24,9 @@
 - `evals/` - `golden_cases.json` (`EVAL-001`–`EVAL-011`), `runner.py` (`ScriptedAnswerLLM` & parallel engine grid), `scorecard.json`, `scorecard.md`.
 - `.github/workflows/ci.yml`, `Dockerfile`, `docker-compose.yml`, `docker-compose.prod.yml`, `.dockerignore` - Multi-version CI, CIS-hardened non-root container (`10001:10001`), and dev/prod Compose stacks.
 - `deploy/` - `vendor-risk-auditor-deploy.sh`, `aws-ecs-task-definition.json`, `azure-container-app.yaml`, `gcp-cloud-run.yaml`, `Dockerfile.serverless`, `SERVERLESS_BLUEPRINT.md`.
-- `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`, `MANUAL_TESTING_GUIDE.md`, `EPHEMERAL_LEDGER_GUIDE.md`.
+- `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`, `MANUAL_TESTING_GUIDE.md`, `EPHEMERAL_LEDGER_GUIDE.md`, `Cloud_Deployment_Guide.md`.
 - `Blueprint_Repo_Baseline_AuditReport.md` - Phase 0.1 10-dimension pre-code baseline scorecard.
+- `Blueprint_Production_Readiness_Report.md` - Phase 10.2 8-pillar SRE Production Readiness Review (100/100 PASS).
 - `Forensics.md` - On-demand read-only audit report generated only during `AUDIT ONLY` runs.
 - `init_project.py` - Zero-dependency bootstrapper (`--retrofit`, `--brief-file`, `--domain-brief`, `--scaffold-dirs`, `--git-init`).
 
