@@ -115,6 +115,14 @@ Validate the extracted JSON object strictly against the Pydantic v2 contract (`e
 On any schema violation or parsing failure, cascade immediately to the Tertiary Deterministic Heuristics Engine.
 ~~~
 
+### 5c. Domain Runtime Modules (`prompts/modules/`)
+- `prompts/modules/SOC2.md` — SOC2 Type II recency (`<= 365 days`), bridge letter (`<= 90 days`), audit opinion floor, and negation-aware `CitationSpan` verification.
+- `prompts/modules/DPA_Legal.md` — HIPAA BAA for `PHI` and GDPR SCCs for cross-border `PII` (`Risk >= 3`).
+- `prompts/modules/Encryption_IAM.md` — `AES-256` at-rest + `TLS 1.2+` in-transit floor (`Risk >= 4`), deterministic IAM/DLP synthesis.
+- `prompts/modules/Subprocessor_CVE.md` — Unapproved/high-concentration 4th-party subprocessor quarantine (`Risk >= 4`) and `CatalogNotFoundError` fail-safe.
+- `prompts/modules/Guardrails_DLP.md` — Canonical `ActionType` Enum allowlist, rollback snapshot enforcement, and prompt-injection/citation quarantine.
+- `prompts/modules/MCP_Runbooks.md` — `vendor://` resource URIs and SQLite WAL HITL checkpoint resume (`POST /v1/plans/{plan_id}/resume`).
+
 ---
 
 ## 6. Cross-Model Adversarial Red-Team Audit Prompt (Phase 12)

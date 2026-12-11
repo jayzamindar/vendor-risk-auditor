@@ -111,3 +111,23 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-3): ...`); and emit the Phase 4 5-Part Handoff Prompt.
 ```
+
+---
+
+## Phase 3: Gemini 3.8 Flash High Reasoner & Multi-Model Resilience
+
+### Completed Summary
+- Completed Tasks `3.1–3.12` (`Enterprise_Blueprint.md` lines 93–108): implemented `clean_gemini_schema()`, `GeminiReasonerClient` (dynamic `gemini_model_name`, `thinkingBudget`, `8192` cap, `CostCircuitBreaker`, `1750MB` RAM watchdog, backoff & jitter, total exception cascade), `OpenRouterFallbackClient` (`<think>` & fence stripping), `prompts/modules/*.md` synced with `modular_prompt.md`, `skills/<skill_name>/SKILL.md` (`SkillManifest` + path/symlink guards), `HybridRagRetriever` (FTS5 sanitization + `numpy` cosine + RRF `k=60` + negation-aware `verify_grounded_citations`), and `SemanticCacheStore` (tenant-scoped, `Risk >= 3` bypass, `GuardrailEngine` HMAC-SHA256 re-sealing).
+- Authored `tests/test_reasoner.py`: `ruff check`, `ruff format --check`, `mypy src/` (`32` source files, `0` issues), and `pytest` (`32 passed`, `0 warnings`, `90.05%` coverage) all passed.
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.13` Phase 3 `[Est. chars//4]`; `$0.46` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `3.1–3.12`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 4 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 4: Deterministic TPRM Heuristics & Guardrail Expansion)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 4 (Tasks `4.1–4.11`; `Enterprise_Blueprint.md` lines 111–130) for `Vendor Risk Auditor` (`vendor-risk-auditor`): broaden TPRM heuristic floors (`PII`/`PHI` encryption, SOC2 age/bridge/opinion, 4th-party subprocessor & HIPAA BAA/GDPR SCCs), `config/tprm_catalog.json` + `CatalogNotFoundError`, deterministic rollback snapshots & IAM/DLP overwriting in `GuardrailEngine`, canonical JSON HMAC-SHA256 verification + idempotency, `--dry-run`, stateful HITL interrupt/resume (`POST /v1/plans/{plan_id}/resume`), and isolated `pypdf` child-process worker (`ADV-006`).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.1–§3.4, §3.8, §3.10, lines 110–191), `Enterprise_Blueprint.md` (lines 111–130), and `docs/TRD.md` (§3–§5).
+3. **Explicit Domain & Security Constraints:** Enforce Unicode NFKC normalization before risk-matrix comparisons; raise `CatalogNotFoundError` and route to Tertiary if `config/tprm_catalog.json` is missing/corrupted; unconditionally overwrite `execution_payload["iam_policy"]`, `["dlp_boundary"]`, and `["rollback"]` in `GuardrailEngine`; enforce `hmac.compare_digest()` + `current_time < expires_at` (`<= 300s` TTL) + atomic `hitl_checkpoints` CAS `UPDATE` (`reviewer_id != requester_id`, `policy_version_hash` match); isolate `pypdf` in `multiprocessing` `spawn` (`512MB`, `2` workers, `30s`, `500` pages, `2M` chars, rejecting encrypted/`/JavaScript`/`/Launch`/`/EmbeddedFiles`/`/XFA` as `HOSTILE_OR_MALFORMED_DOCUMENT`).
+4. **TDD & Verification Gate:** Expand `tests/test_heuristics.py`, `tests/test_schemas.py`, and author `tests/test_pdf_isolation.py` (synthetic FlateDecode bomb, page overflow, encrypted PDF, embedded-JS PDF, timeout), then run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-4): ...`); and emit the Phase 5 5-Part Handoff Prompt.
+```
