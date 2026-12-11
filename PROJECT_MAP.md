@@ -31,8 +31,9 @@
 - `guardrails/` - Safety scoring, quarantine patterns, deterministic IAM/rollback synthesis.
 - `heuristics/` - Offline deterministic rule engines, pricing catalog lookups.
 - `reasoner/` - Gemini client (thinkingBudget, responseSchema), OpenRouter fallback.
-- `ledger/` - SQLite WAL persistent audit store with per-op FileLock, `MemoryService`, FTS5 RRF, HITL checkpoints, & tenant semantic cache.
-- `mcp/` - Dual-transport MCP server (`stdio` & SSE, `POST /v1/plans/{plan_id}/resume`) + optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks`).
+- `ledger/` - SQLite WAL persistent audit store with per-op FileLock, `MemoryService`, FTS5 RRF, HITL checkpoints, tenant semantic cache, & hash-chained `decision_ledger` (`ADV-008`).
+- `mcp/` - Dual-transport MCP server (`stdio` & SSE, `POST /v1/plans/{plan_id}/resume`, `api_principals` / `X-Principal-Key` tenant derivation `ADV-007`) + optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks`).
+- `ingestion/` - Isolated `pypdf` child-process worker (512MB / 2 workers / 30s / 500 pages / 2M chars, `ADV-006`).
 - `observability.py` - OpenTelemetry spans, metrics, and structured logging.
 - `cli.py` - Click console entrypoint commands (`vendor-risk-auditor`).
 
@@ -49,3 +50,4 @@
 - `test_mcp.py` - stdio and SSE transport protocols, 10MB limits, auth verification.
 - `test_ledger.py` - SQLite WAL concurrency, MVCC read-bypass, migration tests.
 - `test_phase9_hardening.py` - Cryptographic HMAC, anti-replay, Unicode normalization.
+- `test_pdf_isolation.py` - PDF bomb, page/char limits, encrypted/active-content rejection, worker timeout (`ADV-006`).

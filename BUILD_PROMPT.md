@@ -26,3 +26,24 @@
 4. **TDD & Verification Gate:** Verify all Markdown relative hyperlinks, sequential `0., 1., 2...` Mermaid diagrams across `README.md` (`1a–1f` preserved) and `docs/ARCHITECTURE.md`, and zero `"TBD"` / `"Planned"` placeholders.
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor), update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, and `BUILD_PROMPT.md`, commit clean git state, and emit the Phase 1 5-Part Handoff Prompt upon completion.
 ```
+
+
+---
+
+## Phase -1 (Addendum `v1.2`): Cross-Model Pre-Build Red-Team Check
+
+### Completed Summary
+- Ran the Cross-Model Pre-Build Red-Team Check on `docs/BUSINESS_BRIEF.md` and `docs/Business_Brief_Questions.md`. It found 3 blind spots not covered by Q1–Q8, now Q9–Q11 / `ADV-006`–`ADV-008`: PDF decompression-bomb isolation, principal-derived tenancy, and a hash-chained decision ledger.
+- Stakeholder `"APPROVED"` `v1.2` on `2026-12-11` with confirmed defaults: `PDF_WORKER_MAX_MEMORY_MB=512`, `PDF_MAX_CONCURRENT_WORKERS=2`, `PDF_PARSE_TIMEOUT_SEC=30`, `PDF_MAX_PAGES=500`, `PDF_MAX_EXTRACTED_CHARS=2000000`, `DECISION_LEDGER_RETENTION_DAYS=2555`.
+- Synced to `docs/BUSINESS_BRIEF.md`, `GEMINI.md` (§3.4, §3.6, §3.10), `Enterprise_Blueprint.md` (Tasks `1.2`, `4.11`, `5.11`, `6.7`), `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), and `PROJECT_MAP.md`. All changes are additive: the `MCP_API_KEY` gate and the 30-day JSONL pruning are unchanged.
+
+### Next-Phase 5-Part Handoff Prompt (Supersedes the Phase -1 Block Above)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 0: Requirements, Architecture & Navigation Hub)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 0 (Tasks `0.1–0.9`; `Enterprise_Blueprint.md` lines 32–61) for `Vendor Risk Auditor` (`vendor-risk-auditor`), in two cohesive batches: **Batch A** `0.1–0.5` (baseline audit, `docs/PRD.md`, `docs/TRD.md`, `docs/URD.md`, `docs/ARCHITECTURE.md`), then **Batch B** `0.6–0.9` (backlog, `README.md` + `CHEATSHEET.md`, `Blueprint_Debug_Log.md`, `PROJECT_MAP.md` / `BUILD_PROMPT.md`). Task `0.0` is already `[x]`; do NOT re-run it.
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `docs/BUSINESS_BRIEF.md`, `docs/Business_Brief_Questions.md` (`v1.2`, Q1–Q11), `GEMINI.md` (§3, lines 110–211), and `Enterprise_Blueprint.md` (lines 32–61, plus Tasks `4.10–4.11`, `5.10–5.11`, `6.6–6.7` for TRD contracts). Read `README_TEMPLATE.md` and `CHEATSHEET_TEMPLATE.md` only during Batch B.
+3. **Explicit Domain & Security Constraints:** Enforce the TPRM `ActionType` Enum (`APPROVE_VENDOR_STANDARD`, `APPROVE_WITH_DPA_ADDENDUM`, `REQUEST_SOC2_EVIDENCE`, `RESTRICT_VENDOR_DATA_SCOPE`, `QUARANTINE_VENDOR_ONBOARDING`, `REVOKE_VENDOR_ACCESS`); the Q1–Q8 rules (`pypdf` text-layer extraction, PII/secret redaction, `config/tprm_catalog.json` + `CatalogNotFoundError`, `tenant_id` isolation, negation-aware `len >= 12` citations, `<= 90d` SOC2 bridge letters, HITL principal binding + `policy_version_hash` invalidation, canonical HMAC-SHA256 signing, 10MB body ceiling); and the Q9–Q11 rules. Q9: isolated `pypdf` worker with 512MB / 2 workers / 30s / 500 pages / 2M chars, failing closed as `HOSTILE_OR_MALFORMED_DOCUMENT`. Q10: `MCP_API_KEY` + per-principal `X-Principal-Key` → server-derived `tenant_id` / requester / reviewer, cross-tenant HTTP 404, pre-ranking tenant filters. Q11: append-only hash-chained `decision_ledger`, all terminal HITL events, `DECISION_LEDGER_RETENTION_DAYS=2555`, failing closed as `LEDGER_INTEGRITY_VIOLATION`. `docs/TRD.md` MUST specify the exact `api_principals`, `decision_ledger`, and PDF-worker contracts. Use explicit `encoding="utf-8"`, allow zero ghost dependencies in `README.md` / `CHEATSHEET.md`, and keep Traffic-Light colors `GREEN=#1b5e20`, `YELLOW=#b26a00`, `RED=#c62828`, `QUARANTINE=#4a0007`.
+4. **TDD & Verification Gate:** Phase 0 is docs-only (no Python sources under `src/` beyond `__init__.py`), so verify that all relative Markdown links resolve, Mermaid diagrams are numbered sequentially (`0., 1., 2...`) across `README.md` (`1a–1f` preserved, `1b` table intact) and `docs/ARCHITECTURE.md`, and that there are zero `"TBD"` / `"Planned"` placeholders. Once `src/` and `tests/` contain sources (Phase 1+), the gate is:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-0): ...`); and emit this exact same structured 5-part handoff prompt for Phase 1.
+```

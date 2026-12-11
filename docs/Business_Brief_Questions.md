@@ -14,6 +14,8 @@
 |---|---|---|---|
 | `v1.0` | 2026-12-10 | Principal AI Systems Architect | Initial Phase -1 gap analysis and 5 plain-English clarifying questions derived from `docs/BUSINESS_BRIEF.md`. |
 | `v1.1` | 2026-12-11 | Principal AI Systems Architect | Pre-Build Adversarial Forensic Audit: added Q6–Q8 hardening prompt-injection/citation grounding, SOC2 bridge-letter/opinion & HIPAA/GDPR/4th-party rules, and HITL principal binding, policy-hash invalidation & reversible IAM/DLP rollback templates. |
+| `v1.2` | 2026-12-11 | Adversarial Principal Security Engineer (Cross-Model Red-Team) | Cross-Model Pre-Build Red-Team Check: added Q9–Q11 (`ADV-006`–`ADV-008`) covering PDF decompression-bomb / parser DoS isolation within 2048MB, tenant & principal derivation from authenticated credentials (shared `MCP_API_KEY` has no principal identity), and a tamper-evident hash-chained decision ledger with complete HITL outcome capture and evidence retention decoupled from 30-day JSONL pruning. Q1–Q8 unchanged. |
+| `v1.2` (sign-off) | 2026-12-11 | User Stakeholder | `"APPROVED"` Q9–Q11 Option B defaults. Proposed values confirmed: `PDF_WORKER_MAX_MEMORY_MB=512`, `PDF_MAX_CONCURRENT_WORKERS=2`, `PDF_PARSE_TIMEOUT_SEC=30`, `PDF_MAX_PAGES=500`, `PDF_MAX_EXTRACTED_CHARS=2000000`, `DECISION_LEDGER_RETENTION_DAYS=2555` (7 years). Synced to `docs/BUSINESS_BRIEF.md`, `GEMINI.md`, `Enterprise_Blueprint.md`, `AUDIT_REMEDIATION_LOG.md`. |
 
 ---
 
@@ -123,9 +125,50 @@
 
 ---
 
+### Q9 (`ADV-006`, `v1.2`): How should the auditor protect itself from "zip-bomb" PDFs that are small on upload but explode in memory?
+**Why It Matters:** The 10MB limit (Q1) checks the *uploaded* file size, not how big it gets after it is unpacked. PDF content is usually compressed, so a 10MB vendor PDF can unpack to several gigabytes, or send `pypdf` into deeply nested or looping object references. A single hostile or broken SOC2 PDF could then crash the whole 2048MB container. Every tenant's audits and pending HITL reviews would go down with it, and the RAM watchdog in `GEMINI.md` §3.5 wouldn't fire because it only watches LLM context, not document parsing.
+
+- [ ] **Option A:** Rely on the 10MB upload cap and parse PDFs in-process. Simplest, but one bad PDF can OOM-kill the service.
+- [x] **Option B (Architect Recommended Default):** Parse every PDF in an isolated, short-lived child process (`multiprocessing` `spawn` context). In the Linux container, apply a hard per-worker address-space cap (`resource.setrlimit(RLIMIT_AS)`, `PDF_WORKER_MAX_MEMORY_MB=512`); on non-POSIX dev hosts, rely on the timeout and counters below. Allow at most `PDF_MAX_CONCURRENT_WORKERS=2` (2 × 512MB stays below the 1750MB watchdog threshold) and enforce `PDF_PARSE_TIMEOUT_SEC=30` wall-clock, `PDF_MAX_PAGES=500`, and `PDF_MAX_EXTRACTED_CHARS=2000000` with a streaming per-page counter. Reject encrypted/password-protected PDFs and PDFs with `/JavaScript`, `/Launch`, `/EmbeddedFiles`, or `/XFA` entries. Any breach, crash, timeout, or kill of the worker triggers fail-closed quarantine (`quarantined=True`, `quarantine_reason="HOSTILE_OR_MALFORMED_DOCUMENT"`) and is never treated as "no findings". Pin a `pypdf` release that is patched against published decompression/infinite-loop advisories at Phase 1 lock time.
+- [ ] **Option C:** Offload PDF parsing to a separate sandboxed microservice/container. Strongest isolation, but it adds a second deployable and breaks the single-container Golden Path.
+
+*Rationale for Default:* Option B contains parser memory and CPU blow-ups inside a disposable worker that can be killed, using only the Python standard library. That keeps the main service, the SQLite ledger, and in-flight HITL checkpoints safe under the 2048MB ceiling. *(Stakeholder-confirmed 2026-12-11: 512MB / 2 workers / 30s / 500 pages / 2M chars.)*
+
+**Stakeholder Override Notes:** _None._
+
+---
+
+### Q10 (`ADV-007`, `v1.2`): Where do a caller's identity and tenant actually come from?
+**Why It Matters:** Q5 requires `tenant_id` on every query, and Q8 requires `reviewer_id` to match "the authenticated caller". However, the only credential today is one shared `MCP_API_KEY` (§3.4), and it identifies nobody. If `tenant_id` or the requester/reviewer identity is taken from the request body, anyone holding the key can read another business unit's vendor assessments, or approve their own plan under a second name, without breaking any existing rule. The same applies to direct lookups by `plan_id`, `checkpoint_id`, `chunk_id`, or `vendor://` resource URIs. Also, filtering FTS5/vector results by tenant *after* global top-k ranking can return empty or degraded results and leak which records exist.
+
+- [ ] **Option A:** Keep the single shared `MCP_API_KEY` and trust `tenant_id` / `requester_id` / `reviewer_id` from the request. Zero setup, but tenant isolation and Separation of Duties can't be enforced.
+- [x] **Option B (Architect Recommended Default):** Keep `MCP_API_KEY` as the unchanged transport gate (§3.4). In addition, require a per-principal credential (`X-Principal-Key`) stored only as a SHA-256 hash in an `api_principals` table, compared with `hmac.compare_digest()`, and mapped server-side to an immutable `(principal_id, tenant_id, roles ⊆ {requester, reviewer, admin})`. `tenant_id`, `requester_id`, and `reviewer_id` are always **derived** from that principal. A request-supplied value that doesn't match returns HTTP 403, and `POST /v1/plans/{plan_id}/resume` requires the `reviewer` role. Every lookup by `plan_id` / `checkpoint_id` / `chunk_id` / `vendor://` URI is scoped `WHERE tenant_id = ?` and returns HTTP 404 (JSON-RPC `-32602`) for cross-tenant IDs, so there is no existence oracle. Tenant filtering is applied **before** ranking: FTS5 `tenant_id` is an `UNINDEXED` column constrained in the same query, and the `numpy` tenant mask is applied before `top_k`. Residual risk to accept and document: FTS5 `bm25()` corpus statistics stay global and form a low-severity cross-tenant side channel.
+- [ ] **Option C:** Integrate an enterprise IdP (OIDC/JWT with `tenant` and `roles` claims). Best for SSO, but it needs an external IdP, JWKS fetching, and network access that conflict with offline-first operation.
+
+*Rationale for Default:* Option B gives Q5 tenant isolation and Q8 principal binding a real, verifiable identity source, with no external services and without weakening the existing `MCP_API_KEY` rule.
+
+**Stakeholder Override Notes:** _None._
+
+---
+
+### Q11 (`ADV-008`, `v1.2`): How do we prove to an auditor, years later, exactly who approved or rejected each vendor, and that nobody edited the record?
+**Why It Matters:** Plans are HMAC-signed, but the **ledger itself** isn't tamper-evident. Anyone with write access to `data/vendor_ledger.db` could quietly delete a quarantine or an approval row. Only *successful* HITL consumption is guaranteed a ledger row (§3.1). Rejections, TTL expiries, policy-hash invalidations, and the losing side of a concurrent CAS race leave no trace. Separately, `audit_logs/` JSONL is pruned after 30 days (§3.10), while TPRM/SOC2 evidence usually has to be kept for the life of the vendor relationship plus several years.
+
+- [ ] **Option A:** Keep the current model: a ledger row on approval only, plus 30-day JSONL retention. Simple, but it fails evidence-retention and non-repudiation expectations.
+- [x] **Option B (Architect Recommended Default):** Make the SQLite `decision_ledger` append-only and hash-chained. Each row stores `seq`, `prev_hash`, `entry_hash = SHA-256(prev_hash ‖ canonical_json(entry))`, and `entry_hmac = HMAC-SHA256(PLAN_SIGNING_SECRET, "ledger-v1:" ‖ entry_hash)`, and is written inside the same `BEGIN IMMEDIATE` transaction as the state change. `BEFORE UPDATE` / `BEFORE DELETE` triggers `RAISE(ABORT)`. Record **every** terminal HITL/decision event (`PLAN_CREATED`, `CHECKPOINT_PAUSED`, `APPROVED`, `REJECTED`, `EXPIRED`, `QUARANTINED`, `CAS_CONFLICT`, `POLICY_INVALIDATED`), each carrying `tenant_id`, `principal_id`, `plan_digest`, and `policy_version_hash`. Store only IDs, hashes, and redacted text, never raw PII. Verify the chain at startup and periodically. If the chain breaks, block new Risk ≥ 3 approvals fail-closed (`quarantine_reason="LEDGER_INTEGRITY_VIOLATION"`) and raise an alert. The ledger is governed by `DECISION_LEDGER_RETENTION_DAYS=2555` (7 years), independent of the existing 30-day JSONL telemetry pruning, which stays unchanged. Each day's chain-head hash is also written to the JSONL log as an external anchor.
+- [ ] **Option C:** Stream every decision to an external WORM store (S3 Object Lock / Azure Immutable Blob). Strongest immutability, but it adds a cloud dependency and network writes to the critical path.
+
+*Rationale for Default:* Option B makes tampering detectable with the standard library only and captures the full HITL lifecycle, including races and expiries, for auditors. It keeps decision evidence for the required period without changing the existing 30-day operational log quota. *(Stakeholder-confirmed 2026-12-11: `DECISION_LEDGER_RETENTION_DAYS=2555`, 7 years.)*
+
+**Stakeholder Override Notes:** _None._
+
+---
+
 ## 3. `CR-000` Stakeholder Sign-Off & Scope Approval Table
 
 | Role | Name / Handle | Decision | Date | Notes |
 |---|---|---|---|---|
 | **Principal AI Systems Architect** | Antigravity Architect | Proposed (`v1.1`) | 2026-12-11 | Pre-Build Adversarial Audit complete (Q1–Q8); ready for stakeholder `"APPROVED"` gate. |
 | **Product / Business Stakeholder** | User Stakeholder | `[x] APPROVED` | 2026-12-11 | Approved `v1.1` (Q1–Q8 Option B defaults); Phase -1 domain adaptation executed across `GEMINI.md` & `Enterprise_Blueprint.md`. |
+| **Adversarial Principal Security Engineer** | Cross-Model Red-Team | Proposed (`v1.2`) | 2026-12-11 | Cross-Model Pre-Build Red-Team Check: Q9–Q11 (`ADV-006`–`ADV-008`) added; corresponding rules synced into `GEMINI.md` §3.4, §3.6, §3.10. |
+| **Product / Business Stakeholder** | User Stakeholder | `[x] APPROVED` (`v1.2`) | 2026-12-11 | Approved Q9–Q11 Option B defaults with all proposed values confirmed; synced across `docs/BUSINESS_BRIEF.md`, `GEMINI.md`, `Enterprise_Blueprint.md`, `AUDIT_REMEDIATION_LOG.md`. |
