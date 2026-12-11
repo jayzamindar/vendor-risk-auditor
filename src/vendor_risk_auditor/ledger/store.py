@@ -706,3 +706,68 @@ class AuditLedgerStore:
             return int(row["cnt"]) if row else 0
         finally:
             conn.close()
+
+    def revoke_principal(self, principal_id: str) -> bool:
+        """Revoke an API principal by setting revoked_at_ms."""
+        safe_principal = validate_safe_identifier(principal_id, "principal_id")
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    cur = conn.execute(
+                        """
+                        UPDATE api_principals
+                        SET revoked_at_ms = ?
+                        WHERE principal_id = ? AND revoked_at_ms IS NULL
+                        """,
+                        (now_ms, safe_principal),
+                    )
+                    conn.execute("COMMIT;")
+                    return cur.rowcount == 1
+                except Exception:
+                    conn.execute("ROLLBACK;")
+                    raise
+            finally:
+                conn.close()
+
+    def get_audit_summary(self, tenant_id: str) -> dict[str, Any]:
+        """Lock-free MVCC tenant-scoped cumulative TPRM audit summary."""
+        conn = self._connect()
+        try:
+            plan_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_plans,
+                    COALESCE(
+                        SUM(CASE WHEN quarantined = 1 THEN 1 ELSE 0 END), 0
+                    ) AS quarantined_count,
+                    COALESCE(SUM(CASE WHEN risk_score >= 4 THEN 1 ELSE 0 END), 0) AS high_risk_count
+                FROM audit_plans
+                WHERE tenant_id = ?
+                """,
+                (tenant_id,),
+            ).fetchone()
+            ledger_row = conn.execute(
+                "SELECT COUNT(*) AS ledger_entries FROM decision_ledger WHERE tenant_id = ?",
+                (tenant_id,),
+            ).fetchone()
+            return {
+                "tenant_id": tenant_id,
+                "total_plans": int(plan_row["total_plans"]) if plan_row else 0,
+                "quarantined_count": int(plan_row["quarantined_count"]) if plan_row else 0,
+                "high_risk_count": int(plan_row["high_risk_count"]) if plan_row else 0,
+                "ledger_entries": int(ledger_row["ledger_entries"]) if ledger_row else 0,
+            }
+        finally:
+            conn.close()
+
+    def wal_checkpoint_truncate(self) -> None:
+        """Execute PRAGMA wal_checkpoint(TRUNCATE) under write FileLock."""
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            finally:
+                conn.close()

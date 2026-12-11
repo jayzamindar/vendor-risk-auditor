@@ -4,22 +4,33 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import re
-from collections.abc import Callable
+import signal
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from vendor_risk_auditor.config import Settings
 from vendor_risk_auditor.ledger.store import AuditLedgerStore
+from vendor_risk_auditor.mcp.a2a import A2ATaskRequest, build_agent_card, verify_a2a_task
+from vendor_risk_auditor.mcp.protocol import dispatch_jsonrpc, jsonrpc_error
+from vendor_risk_auditor.models.audit import PrincipalRecord
 from vendor_risk_auditor.models.telemetry import normalize_nfkc
+from vendor_risk_auditor.reasoner.resilience import get_process_rss_mb
 from vendor_risk_auditor.reasoner.semantic_cache import compute_policy_version_hash
 
 _API_KEY_QUERY_RE = re.compile(r"(apiKey=)[^&\s\"']+", re.IGNORECASE)
+
+
+class _PayloadTooLargeError(Exception):
+    """Internal sentinel raised when streaming request bytes exceed 10MB."""
 
 
 class SensitiveQueryParamFilter(logging.Filter):
@@ -69,6 +80,13 @@ class PayloadSizeLimitMiddleware:
                 pass
 
         total_bytes = 0
+        response_started = False
+
+        async def _tracking_send(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
 
         async def _counting_receive() -> Message:
             nonlocal total_bytes
@@ -77,13 +95,18 @@ class PayloadSizeLimitMiddleware:
                 body = message.get("body", b"")
                 total_bytes += len(body)
                 if total_bytes > self.max_bytes:
-                    raise HTTPException(
-                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                        detail="Streaming payload exceeds 10MB ceiling.",
-                    )
+                    raise _PayloadTooLargeError("Streaming payload exceeds 10MB ceiling.")
             return message
 
-        await self.app(scope, _counting_receive, send)
+        try:
+            await self.app(scope, _counting_receive, _tracking_send)
+        except _PayloadTooLargeError:
+            if not response_started:
+                response = JSONResponse(
+                    {"detail": "Streaming payload exceeds 10MB ceiling."},
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                )
+                await response(scope, receive, send)
 
 
 def _verify_api_key(
@@ -116,6 +139,28 @@ def _verify_api_key(
         )
 
 
+async def _resolve_http_principal(
+    settings: Settings,
+    store: AuditLedgerStore,
+    x_principal_key: str | None,
+) -> PrincipalRecord | None:
+    if not x_principal_key:
+        if settings.require_auth or settings.environment == "production":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing X-Principal-Key header.",
+            )
+        return None
+
+    principal = await asyncio.to_thread(store.authenticate_principal, x_principal_key)
+    if principal is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or revoked X-Principal-Key.",
+        )
+    return principal
+
+
 class ResumeCheckpointRequest(BaseModel):
     """Request payload for POST /v1/plans/{plan_id}/resume."""
 
@@ -131,10 +176,8 @@ def create_app(
     settings: Settings | None = None,
     ledger_store: AuditLedgerStore | None = None,
 ) -> FastAPI:
-    """Create configured FastAPI application for MCP SSE and health endpoints."""
+    """Create configured FastAPI application for MCP SSE, A2A, and health endpoints."""
     cfg = settings or Settings()
-    app = FastAPI(title="Vendor Risk Auditor MCP Gateway", version="0.1.0")
-    app.add_middleware(PayloadSizeLimitMiddleware, max_bytes=cfg.max_payload_size_bytes)
 
     def _get_store() -> AuditLedgerStore:
         if ledger_store is not None:
@@ -146,19 +189,102 @@ def create_app(
             signing_secret=cfg.plan_signing_secret,
         )
 
+    shutdown_event = asyncio.Event()
+    active_sse_streams: set[str] = set()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        loop = asyncio.get_running_loop()
+
+        def _trigger_drain() -> None:
+            shutdown_event.set()
+
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with suppress(NotImplementedError, ValueError, RuntimeError):
+                loop.add_signal_handler(sig, _trigger_drain)
+
+        try:
+            yield
+        finally:
+            shutdown_event.set()
+            for _ in range(10):
+                if not active_sse_streams:
+                    break
+                await asyncio.sleep(0.05)
+            await asyncio.to_thread(_get_store().wal_checkpoint_truncate)
+
+    app = FastAPI(title="Vendor Risk Auditor MCP Gateway", version="0.1.0", lifespan=lifespan)
+    app.state.shutdown_event = shutdown_event
+    app.state.active_sse_streams = active_sse_streams
+    app.add_middleware(PayloadSizeLimitMiddleware, max_bytes=cfg.max_payload_size_bytes)
+
     access_logger = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, SensitiveQueryParamFilter) for f in access_logger.filters):
         access_logger.addFilter(SensitiveQueryParamFilter())
 
     @app.get("/health")
     @app.get("/v1/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "vendor-risk-auditor"}
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "service": "vendor-risk-auditor",
+            "memory_mb": round(get_process_rss_mb(), 2),
+            "model_provider": cfg.gemini_model_name,
+        }
 
     @app.get("/ready")
     @app.get("/v1/ready")
-    async def ready() -> dict[str, str]:
-        return {"status": "ready"}
+    async def ready() -> JSONResponse:
+        if shutdown_event.is_set():
+            return JSONResponse(
+                {"status": "draining", "db_connected": False},
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        store = _get_store()
+        await asyncio.to_thread(store.count_plans, "healthcheck")
+        return JSONResponse(
+            {
+                "status": "ready",
+                "db_connected": True,
+                "active_sse_streams": len(active_sse_streams),
+            },
+            status_code=status.HTTP_200_OK,
+        )
+
+    @app.get("/sse")
+    @app.get("/v1/sse")
+    async def sse_stream(
+        once: bool = Query(default=False),
+        authorization: str | None = Header(default=None),
+        x_api_key: str | None = Header(default=None),
+        x_principal_key: str | None = Header(default=None, alias="X-Principal-Key"),
+        api_key: str | None = Query(default=None, alias="apiKey"),
+    ) -> StreamingResponse:
+        _verify_api_key(cfg, authorization, x_api_key, api_key)
+        store = _get_store()
+        await _resolve_http_principal(cfg, store, x_principal_key)
+
+        stream_id = f"sse-{len(active_sse_streams) + 1}"
+
+        async def _event_generator() -> AsyncIterator[str]:
+            active_sse_streams.add(stream_id)
+            try:
+                yield "event: endpoint\ndata: /v1/messages\n\n"
+                if once:
+                    return
+                while not shutdown_event.is_set():
+                    try:
+                        await asyncio.wait_for(shutdown_event.wait(), timeout=1.0)
+                    except TimeoutError:
+                        yield ": keepalive\n\n"
+            finally:
+                active_sse_streams.discard(stream_id)
+
+        return StreamingResponse(
+            _event_generator(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+        )
 
     @app.post("/messages")
     @app.post("/v1/messages")
@@ -166,11 +292,77 @@ def create_app(
         request: Request,
         authorization: str | None = Header(default=None),
         x_api_key: str | None = Header(default=None),
+        x_principal_key: str | None = Header(default=None, alias="X-Principal-Key"),
+        api_key: str | None = Query(default=None, alias="apiKey"),
+    ) -> JSONResponse:
+        _verify_api_key(cfg, authorization, x_api_key, api_key)
+        store = _get_store()
+        principal = await _resolve_http_principal(cfg, store, x_principal_key)
+
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError as exc:
+            return JSONResponse(
+                jsonrpc_error(None, -32700, f"Parse error: {exc}"),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not isinstance(payload, dict):
+            return JSONResponse(
+                jsonrpc_error(None, -32600, "Invalid JSON-RPC request object."),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        response = await asyncio.to_thread(
+            dispatch_jsonrpc,
+            payload,
+            settings=cfg,
+            store=store,
+            principal=principal,
+        )
+
+        http_status = status.HTTP_200_OK
+        if "error" in response:
+            err_code = response["error"].get("code")
+            err_msg = str(response["error"].get("message", "")).lower()
+            if err_code == -32001:
+                http_status = status.HTTP_401_UNAUTHORIZED
+            elif err_code == -32003:
+                http_status = status.HTTP_403_FORBIDDEN
+            elif err_code == -32602 and "not found" in err_msg:
+                http_status = status.HTTP_404_NOT_FOUND
+        return JSONResponse(response, status_code=http_status)
+
+    @app.get("/.well-known/agent.json")
+    async def get_agent_card() -> dict[str, Any]:
+        return build_agent_card()
+
+    @app.post("/v1/a2a/tasks")
+    async def post_a2a_task(
+        task: A2ATaskRequest,
+        authorization: str | None = Header(default=None),
+        x_api_key: str | None = Header(default=None),
+        x_principal_key: str | None = Header(default=None, alias="X-Principal-Key"),
         api_key: str | None = Query(default=None, alias="apiKey"),
     ) -> dict[str, Any]:
         _verify_api_key(cfg, authorization, x_api_key, api_key)
-        payload = await request.json()
-        return {"accepted": True, "echo": payload}
+        store = _get_store()
+        principal = await _resolve_http_principal(cfg, store, x_principal_key)
+
+        ok, err_status, err_reason = verify_a2a_task(
+            task,
+            signing_secret=cfg.plan_signing_secret,
+            is_production=(cfg.environment == "production"),
+        )
+        if not ok:
+            raise HTTPException(status_code=err_status, detail=err_reason)
+
+        return {
+            "accepted": True,
+            "task_id": task.task_id,
+            "delegation_depth": task.delegation_depth + 1,
+            "tenant_id": principal.tenant_id if principal is not None else "dev-local-tenant",
+        }
 
     @app.post("/v1/plans/{plan_id}/resume")
     async def resume_plan(
@@ -249,6 +441,3 @@ def create_app(
         }
 
     return app
-
-
-app_factory: Callable[[Settings | None], FastAPI] = create_app

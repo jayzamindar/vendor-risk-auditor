@@ -338,7 +338,7 @@ async def test_mcp_stdio_sse_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyP
     list_resp = handle_jsonrpc_line(
         json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode("utf-8")
     )
-    assert len(list_resp["result"]["tools"]) == 2
+    assert len(list_resp["result"]["tools"]) == 3
 
     bad_json = handle_jsonrpc_line(b"{not-json")
     assert bad_json["error"]["code"] == -32700
@@ -353,6 +353,11 @@ async def test_mcp_stdio_sse_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyP
     err_resp = handle_jsonrpc_line(oversized, settings=small_cfg)
     assert err_resp["error"]["code"] == -32600
 
+    dev_cfg = Settings(
+        require_auth=False,
+        db_path=tmp_path / "stdio_ledger.db",
+        audit_log_dir=tmp_path / "stdio_logs",
+    )
     tool_resp = handle_jsonrpc_line(
         json.dumps(
             {
@@ -361,10 +366,11 @@ async def test_mcp_stdio_sse_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyP
                 "method": "tools/call",
                 "params": {
                     "name": "audit_vendor_packet",
-                    "arguments": {"vendor_id": "vendor-01", "tenant_id": "tenant-01"},
+                    "arguments": {"vendor_id": "vendor-01"},
                 },
             }
-        ).encode("utf-8")
+        ).encode("utf-8"),
+        settings=dev_cfg,
     )
     assert "APPROVE_VENDOR_STANDARD" in tool_resp["result"]["content"][0]["text"]
 
@@ -381,8 +387,26 @@ async def test_mcp_stdio_sse_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyP
     flt.filter(rec)
     assert "mysecret" not in str(rec.msg)
 
+    sse_store = AuditLedgerStore(
+        db_path=tmp_path / "sse_ledger.db",
+        audit_log_dir=tmp_path / "sse_logs",
+        signing_secret="test-secret",
+    )
+    sse_store.register_principal(
+        principal_id="schema-tester",
+        tenant_id="tenant-schema",
+        roles=("requester",),
+        raw_key="pk-schema-001",
+    )
     app = create_app(
-        Settings(require_auth=True, mcp_api_key="top-secret", max_payload_size_bytes=4096)
+        Settings(
+            require_auth=True,
+            mcp_api_key="top-secret",
+            max_payload_size_bytes=4096,
+            db_path=tmp_path / "sse_ledger.db",
+            audit_log_dir=tmp_path / "sse_logs",
+        ),
+        ledger_store=sse_store,
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -393,18 +417,22 @@ async def test_mcp_stdio_sse_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyP
             await client.post(
                 "/v1/messages",
                 json={"ping": 1},
-                headers={"Authorization": "Bearer top-secret"},
+                headers={"Authorization": "Bearer top-secret", "X-Principal-Key": "pk-schema-001"},
             )
         ).status_code == 200
         assert (
             await client.post(
                 "/v1/messages",
                 json={"ping": 1},
-                headers={"X-API-Key": "top-secret"},
+                headers={"X-API-Key": "top-secret", "X-Principal-Key": "pk-schema-001"},
             )
         ).status_code == 200
         assert (
-            await client.post("/v1/messages?apiKey=top-secret", json={"ping": 1})
+            await client.post(
+                "/v1/messages?apiKey=top-secret",
+                json={"ping": 1},
+                headers={"X-Principal-Key": "pk-schema-001"},
+            )
         ).status_code == 200
         assert (
             await client.post(

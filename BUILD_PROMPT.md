@@ -151,3 +151,23 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-5): ...`); and emit the Phase 6 5-Part Handoff Prompt.
 ```
+
+---
+
+## Phase 5: Dual-Transport Model Context Protocol (MCP) Expansion
+
+### Completed Summary
+- Completed Tasks `5.1–5.11` (`Enterprise_Blueprint.md` lines 133–156): implemented shared JSON-RPC 2.0 `protocol.py` (`initialize` `2024-11-05` + `-32602` version rejection, tools `audit_vendor_packet`/`generate_remediation_plan`/`get_tprm_audit_summary`, prompts `vendor_risk_audit_runbook`/`remediation_rollback_procedure`, resources `vendor://audit/ledger`, `vendor://policies/risk-matrix`, `vendor://config/tprm-catalog`, `vendor://runbooks/vendor-audit`, `vendor://plans/{plan_id}`), expanded `server_stdio.py` (raw-byte UTF-8 buffering, 10MB `-32600` cap, `BrokenPipeError`/`EOFError`, `sys.stderr` logging), expanded `server_sse.py` (`/v1/` + root aliases, `/sse` streaming, dual-layer 10MB body guard, `asyncio.to_thread()` offloading, `SIGTERM`/`SIGINT` drainage + `PRAGMA wal_checkpoint(TRUNCATE);`, `SensitiveQueryParamFilter`), added `a2a.py` (`/.well-known/agent.json`, `/v1/a2a/tasks` with SSRF + cycle + hop + HMAC/TTL guards), and enforced `ADV-007` principal-derived tenancy (`X-Principal-Key`, `revoke_principal`, `get_audit_summary`, cross-tenant 404/`-32602`, spoof 403/`-32003`).
+- Authored `tests/test_mcp.py` and updated `tests/test_schemas.py`: `ruff check`, `ruff format --check`, `mypy src/` (`36` source files, `0` issues), and `pytest` (`58 passed`, `90.36%` coverage) all passed.
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.12` Phase 5 `[Est. chars//4]`; `$0.68` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `5.1–5.11`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 6 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 6: Enterprise Observability & Persistent Ledger)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 6 (Tasks `6.1–6.7`; `Enterprise_Blueprint.md` lines 159–168) for `Vendor Risk Auditor` (`vendor-risk-auditor`): in-memory/SQLite TPRM audit ledger metrics, JSONL daily rotation (`50MB` per file, `30`-day / `500MB` retention pruning), SQLite WAL MVCC read-bypass + periodic `PASSIVE` / `50MB`-threshold `TRUNCATE` checkpoints + `PRAGMA user_version` migrations, `src/vendor_risk_auditor/observability.py` (OpenTelemetry `trace_span`, metrics, `.shutdown()` teardown), `MemoryService` cross-session long-term memory (`tenant_id` partitioned, `<untrusted_telemetry_data>`, `top_k <= 5`, `LONG_TERM_MEMORY_TTL_DAYS=90`), `hitl_checkpoints` / `semantic_cache` TTL expiry pruning, and `decision_ledger` chain verification at startup + daily chain-head anchoring (`ADV-008`).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.6, §3.10, lines 156–191), `Enterprise_Blueprint.md` (lines 159–168), and `docs/TRD.md` (§5–§6).
+3. **Explicit Domain & Security Constraints:** Enforce per-operation `FileLock` on writes only (`asyncio.to_thread()` in async routes) and lock-free MVCC reads; verify `decision_ledger` SHA-256 hash chain + HMAC-SHA256 at startup and block Risk >= 3 approvals fail-closed (`LEDGER_INTEGRITY_VIOLATION`) on any break; preserve `BEFORE UPDATE`/`BEFORE DELETE` `RAISE(ABORT)` triggers and `DECISION_LEDGER_RETENTION_DAYS=2555` independent of 30-day JSONL pruning; anchor each day's chain-head hash into `audit-YYYY-MM-DD.jsonl`.
+4. **TDD & Verification Gate:** Author `tests/test_ledger.py` covering tamper/delete detection, trigger rejection, concurrent CAS-loser `CAS_CONFLICT`, expiry-sweep `EXPIRED` events, JSONL 50MB/30-day pruning, `MemoryService` tenant isolation, and OpenTelemetry `.shutdown()`, then run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-6): ...`); and emit the Phase 7 5-Part Handoff Prompt.
+```
