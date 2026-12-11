@@ -35,7 +35,8 @@
 - `heuristics/` - `encryption_rules.py`, `soc2_rules.py`, `legal_rules.py`, `cve_rules.py`, `engine.py` (`HeuristicEngine`, `CatalogNotFoundError`, `config/tprm_catalog.json`).
 - `ingestion/` - `pdf_worker.py` (isolated `multiprocessing` `spawn` `pypdf` worker with `512MB` / `2` workers / `30s` / `500` pages / `2M` chars & active-content rejection, `ADV-006`).
 - `reasoner/` - `client.py` (`GeminiReasonerClient`), `openrouter.py` (`OpenRouterFallbackClient`, `strip_think_and_fences`), `schema.py` (`clean_gemini_schema`), `resilience.py` (`CostCircuitBreaker`, `check_ram_watchdog`, `execute_with_backoff`), `prompt_compiler.py` (secret redaction, bounded reads, batch compaction & `<untrusted_telemetry_data>`), `skills.py` (`SkillManifest`, `load_skill_manifest`), `rag.py` (`HybridRagRetriever`, `sanitize_fts5_query`, `verify_grounded_citations`), `semantic_cache.py` (`SemanticCacheStore`, `compute_policy_version_hash`).
-- `ledger/` - `store.py` (`AuditLedgerStore` SQLite WAL + `api_principals` + `revoke_principal` + `get_audit_summary` + `wal_checkpoint_truncate` + `hitl_checkpoints` CAS + idempotent `record_plan_idempotent` + per-op `FileLock` writes + MVCC reads + UTF-8 JSONL).
+- `ledger/` - `metrics.py` (`InMemoryAuditMetrics`), `memory.py` (`MemoryService`, `MemoryRecord`, `LONG_TERM_MEMORY_TTL_DAYS=90`), `store.py` (`AuditLedgerStore` SQLite WAL `user_version=3` + `decision_ledger` chain verification & daily anchoring + `sweep_expired_records` + 50MB/30d/500MB JSONL rotation + `PASSIVE`/`TRUNCATE` checkpoints + per-op `FileLock` writes + MVCC reads).
+- `observability.py` - `ObservabilityManager` (OpenTelemetry `TracerProvider`, `MeterProvider`, `trace_span`, counters/histograms, idempotent `.shutdown()`).
 - `mcp/` - `protocol.py` (shared JSON-RPC 2.0 `initialize` `2024-11-05` + tools/prompts/resources + `ADV-007`), `a2a.py` (`/.well-known/agent.json`, `/v1/a2a/tasks` SSRF + cycle + HMAC/TTL), `server_stdio.py` (raw-byte UTF-8 + 10MB `-32600` + `stderr` logging), `server_sse.py` (FastAPI + `/v1/sse` + `/v1/messages` + `POST /v1/plans/{plan_id}/resume` + dual-layer 10MB body guard + `asyncio.to_thread()` + graceful `SIGTERM`/`SIGINT` WAL truncate + `SensitiveQueryParamFilter`).
 - `cli.py` - Click CLI (`vendor-risk-auditor audit [--dry-run]`, `serve --transport stdio|sse`).
 
@@ -51,6 +52,6 @@
 - `test_heuristics.py` - Heuristic rule coverage, catalog fallback verification.
 - `test_reasoner.py` - LLM reasoning, responseSchema sanitization, cascade tests.
 - `test_mcp.py` - stdio and SSE transport protocols, 10MB limits, auth verification.
-- `test_ledger.py` - SQLite WAL concurrency, MVCC read-bypass, migration tests.
+- `test_ledger.py` - SQLite WAL MVCC read-bypass, `user_version=3` migrations, `decision_ledger` trigger/tamper fail-closed blocking (`LEDGER_INTEGRITY_VIOLATION`), concurrent CAS `CAS_CONFLICT`, expiry-sweep `EXPIRED`, JSONL 50MB/30d pruning & daily chain-head anchoring, `MemoryService` tenant isolation/TTL, and OpenTelemetry `.shutdown()`.
 - `test_phase9_hardening.py` - Cryptographic HMAC, anti-replay, Unicode normalization.
 - `test_pdf_isolation.py` - PDF bomb, page/char limits, encrypted/active-content rejection, worker timeout (`ADV-006`).

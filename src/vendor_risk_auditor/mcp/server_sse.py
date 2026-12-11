@@ -426,6 +426,8 @@ def create_app(
                 "SOD_OR_PRINCIPAL_MISMATCH": status.HTTP_403_FORBIDDEN,
                 "CAS_CONFLICT": status.HTTP_409_CONFLICT,
                 "POLICY_INVALIDATED": status.HTTP_409_CONFLICT,
+                "EXPIRED": status.HTTP_410_GONE,
+                "LEDGER_INTEGRITY_VIOLATION": status.HTTP_503_SERVICE_UNAVAILABLE,
             }
             raise HTTPException(
                 status_code=status_map.get(reason, status.HTTP_400_BAD_REQUEST),

@@ -171,3 +171,24 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-6): ...`); and emit the Phase 7 5-Part Handoff Prompt.
 ```
+
+
+---
+
+## Phase 6: Enterprise Observability & Persistent Ledger
+
+### Completed Summary
+- Completed Tasks `6.1–6.7` (`Enterprise_Blueprint.md` lines 159–168): implemented thread-safe `InMemoryAuditMetrics` (`ledger/metrics.py`), `ObservabilityManager` (`observability.py` with OpenTelemetry `trace_span`, counters/histograms, and idempotent `.shutdown()`), `MemoryService` (`ledger/memory.py` with `tenant_id` partitioning, prompt-injection/PII sanitization, NFKC, `<untrusted_telemetry_data>`, `top_k <= 5`, `LONG_TERM_MEMORY_TTL_DAYS=90`), and extended `AuditLedgerStore` (`ledger/store.py`) with `PRAGMA user_version=3` migrations (`rag_chunks_fts`, `semantic_cache`, `long_term_memories`, `hitl_checkpoints` index), 50MB/30-day/500MB JSONL rotation & pruning, `PASSIVE`/`TRUNCATE` WAL checkpoints, `sweep_expired_records()` emitting `EXPIRED` events, startup/periodic `verify_decision_ledger_chain()` fail-closed blocking (`LEDGER_INTEGRITY_VIOLATION`) on `Risk >= 3` approvals, and daily `CHAIN_HEAD_ANCHOR` JSONL anchoring.
+- Authored `tests/test_ledger.py`: `ruff check`, `ruff format --check`, `mypy src/` (`39` source files, `0` issues), and `pytest` (`66 passed`, `90.08%` coverage) all passed.
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.09` Phase 6 `[Est. chars//4]`; `$0.77` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `6.1–6.7`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 7 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 7: Verification Suite & Enterprise CI/CD Hardening)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 7 (Tasks `7.1–7.7`; `Enterprise_Blueprint.md` lines 172–182) for `Vendor Risk Auditor` (`vendor-risk-auditor`): comprehensive `pytest` suite (`>= 90%` coverage across FTS5 sanitization, RRF NFKC citations, HITL checkpoint CAS, semantic cache isolation), multi-version GitHub Actions CI (`Python 3.13` blocking + `3.14` non-blocking, `ruff`, `mypy`, `pytest`, `pip-audit`, `uv.lock` check, PEP 639 license audit, scoped secret scan), multi-stage non-root `Dockerfile` (`< 75MB`, `UID 10001`, CIS hardening) + `docker-compose.yml` + live `/health` probe, `docs/MANUAL_TESTING_GUIDE.md` (Windows PowerShell + POSIX Bash, concrete JSON payloads, CI-safe synthetic secrets), and deterministic golden evaluation gate (`evals/golden_cases.json` `EVAL-001`–`EVAL-011` with `ScriptedAnswerLLM` trajectory assertions and Primary/Secondary/Tertiary comparison scorecard).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§1–§2, §3.10, lines 30–191), `Enterprise_Blueprint.md` (lines 172–182), and `evals/golden_cases.json`.
+3. **Explicit Domain & Security Constraints:** Enforce CIS Docker hardening (`user: "10001:10001"`, `read_only: true`, `cap_drop: ["ALL"]`, `security_opt: ["no-new-privileges:true"]`, `tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]`); keep `DECISION_LEDGER_RETENTION_DAYS=2555` and `encoding="utf-8"`; use CI-safe synthetic placeholders (`local-demo-key` / `local-demo-secret-32-chars-minimum-0000 # pragma: allowlist secret`) in `docs/MANUAL_TESTING_GUIDE.md`; verify zero `"TBD"` / `"Planned"` placeholders and zero ghost dependencies.
+4. **TDD & Verification Gate:** Verify Docker image build + live `/health` HTTP 200 probe, `evals/golden_cases.json` trajectory + multi-engine scorecard, and run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-7): ...`); and emit the Phase 8 5-Part Handoff Prompt.
+```

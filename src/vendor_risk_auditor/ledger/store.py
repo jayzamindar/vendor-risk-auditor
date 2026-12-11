@@ -5,15 +5,18 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
+import re
 import secrets
 import sqlite3
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from filelock import FileLock
 
+from vendor_risk_auditor.ledger.metrics import InMemoryAuditMetrics
 from vendor_risk_auditor.models.audit import (
     HITLCheckpoint,
     LedgerEventType,
@@ -22,9 +25,12 @@ from vendor_risk_auditor.models.audit import (
 )
 from vendor_risk_auditor.models.remediation import MAX_PLAN_TTL_SECONDS, AuditPlan
 from vendor_risk_auditor.models.telemetry import normalize_nfkc, validate_safe_identifier
+from vendor_risk_auditor.observability import ObservabilityManager
 
+_logger = logging.getLogger(__name__)
 _GENESIS_HASH = "0" * 64
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
+_AUDIT_LOG_DATE_RE = re.compile(r"^audit-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.jsonl$")
 
 
 class AuditLedgerStore:
@@ -36,13 +42,28 @@ class AuditLedgerStore:
         audit_log_dir: Path = Path("audit_logs"),
         filelock_timeout_sec: float = 10.0,
         signing_secret: str = "",
+        *,
+        audit_log_max_file_bytes: int = 50 * 1024 * 1024,
+        audit_log_max_retention_days: int = 30,
+        audit_log_max_total_bytes: int = 500 * 1024 * 1024,
+        wal_checkpoint_max_bytes: int = 50 * 1024 * 1024,
+        observability: ObservabilityManager | None = None,
     ) -> None:
         self._db_path = db_path
         self._lock_path = db_path.with_suffix(".db.lock")
         self._audit_log_dir = audit_log_dir
         self._filelock_timeout_sec = filelock_timeout_sec
         self._signing_secret = signing_secret
+        self._audit_log_max_file_bytes = max(1024, audit_log_max_file_bytes)
+        self._audit_log_max_retention_days = max(1, audit_log_max_retention_days)
+        self._audit_log_max_total_bytes = max(1024, audit_log_max_total_bytes)
+        self._wal_checkpoint_max_bytes = max(1024, wal_checkpoint_max_bytes)
+        self._observability = observability
+        self._metrics = InMemoryAuditMetrics()
+        self._ledger_integrity_ok = True
+        self._ledger_integrity_error: str | None = None
         self._init_schema()
+        self.verify_decision_ledger_chain()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=5.0, isolation_level=None)
@@ -167,6 +188,87 @@ class AuditLedgerStore:
                                 ON hitl_checkpoints(plan_id, tenant_id)
                                 """
                             )
+                        if current_version < 3:
+                            conn.execute(
+                                """
+                                CREATE INDEX IF NOT EXISTS idx_hitl_checkpoints_expires
+                                ON hitl_checkpoints(expires_at_ms)
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS rag_chunks_meta (
+                                    chunk_id TEXT PRIMARY KEY,
+                                    tenant_id TEXT NOT NULL,
+                                    page_number INTEGER NOT NULL,
+                                    chunk_sha256 TEXT NOT NULL,
+                                    canonical_text TEXT NOT NULL,
+                                    embedding_json TEXT NOT NULL
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE VIRTUAL TABLE IF NOT EXISTS rag_chunks_fts USING fts5(
+                                    chunk_id UNINDEXED,
+                                    tenant_id UNINDEXED,
+                                    canonical_text
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS semantic_cache (
+                                    cache_id TEXT PRIMARY KEY,
+                                    tenant_id TEXT NOT NULL,
+                                    embedding_model_id TEXT NOT NULL,
+                                    policy_version_hash TEXT NOT NULL,
+                                    prompt_sha256 TEXT NOT NULL,
+                                    sanitized_prompt TEXT NOT NULL,
+                                    embedding_json TEXT NOT NULL,
+                                    action_type TEXT NOT NULL,
+                                    risk_score INTEGER NOT NULL,
+                                    rationale TEXT NOT NULL,
+                                    mitigations_json TEXT NOT NULL,
+                                    created_at_ms INTEGER NOT NULL,
+                                    last_accessed_ms INTEGER NOT NULL,
+                                    expires_at_ms INTEGER NOT NULL
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE INDEX IF NOT EXISTS idx_semantic_cache_partition
+                                ON semantic_cache(
+                                    tenant_id, embedding_model_id, policy_version_hash
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE INDEX IF NOT EXISTS idx_semantic_cache_expires
+                                ON semantic_cache(expires_at_ms)
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS long_term_memories (
+                                    memory_id TEXT PRIMARY KEY,
+                                    tenant_id TEXT NOT NULL,
+                                    entity_id TEXT NOT NULL,
+                                    category TEXT NOT NULL,
+                                    content TEXT NOT NULL,
+                                    created_at_ms INTEGER NOT NULL,
+                                    expires_at_ms INTEGER NOT NULL
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE INDEX IF NOT EXISTS idx_ltm_tenant_entity
+                                ON long_term_memories(tenant_id, entity_id, expires_at_ms)
+                                """
+                            )
                         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION};")
                         conn.execute("COMMIT;")
                     except Exception:
@@ -251,6 +353,16 @@ class AuditLedgerStore:
         policy_version_hash: str = _GENESIS_HASH,
     ) -> tuple[dict[str, Any], bool]:
         """Persist AuditPlan idempotently; returns (plan_dict, created)."""
+        if plan.risk_score >= 3 and not plan.quarantined:
+            chain_ok, _ = self.verify_decision_ledger_chain()
+            if not chain_ok:
+                plan = plan.model_copy(
+                    update={
+                        "quarantined": True,
+                        "quarantine_reason": "LEDGER_INTEGRITY_VIOLATION",
+                    }
+                )
+
         event_type: LedgerEventType = "QUARANTINED" if plan.quarantined else "PLAN_CREATED"
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
         plan_dict = plan.model_dump(mode="json")
@@ -317,6 +429,19 @@ class AuditLedgerStore:
                     raise
             finally:
                 conn.close()
+
+        self._metrics.record(
+            tenant_id=plan.tenant_id,
+            vendor_id=plan.vendor_id,
+            risk_score=plan.risk_score,
+            quarantined=plan.quarantined,
+        )
+        if self._observability is not None:
+            self._observability.record_packet_processed(
+                tenant_id=plan.tenant_id,
+                risk_score=plan.risk_score,
+                quarantined=plan.quarantined,
+            )
 
         self._append_daily_jsonl(
             {
@@ -538,6 +663,11 @@ class AuditLedgerStore:
         reviewer_norm = normalize_nfkc(caller_reviewer_id)
         if not reviewer_norm:
             return False, "INVALID_REVIEWER"
+
+        chain_ok, _ = self.verify_decision_ledger_chain()
+        if not chain_ok:
+            return False, "LEDGER_INTEGRITY_VIOLATION"
+
         presented_token_hash = hashlib.sha256(approval_token.encode("utf-8")).hexdigest()
         effective_now_ms = (
             now_ms if now_ms is not None else int(datetime.now(UTC).timestamp() * 1000)
@@ -673,12 +803,89 @@ class AuditLedgerStore:
             finally:
                 conn.close()
 
-    def _append_daily_jsonl(self, record: dict[str, Any]) -> None:
-        date_str = datetime.now(UTC).strftime("%Y-%m-%d")
-        log_file = self._audit_log_dir / f"audit-{date_str}.jsonl"
+    def _select_daily_jsonl_target(self, date_str: str, line_bytes: int) -> Path:
+        """Select active daily JSONL file respecting the per-file size ceiling."""
+        base_file = self._audit_log_dir / f"audit-{date_str}.jsonl"
+        if not base_file.exists():
+            return base_file
+        if base_file.stat().st_size + line_bytes <= self._audit_log_max_file_bytes:
+            return base_file
+        idx = 1
+        while True:
+            candidate = self._audit_log_dir / f"audit-{date_str}.{idx}.jsonl"
+            if (
+                not candidate.exists()
+                or candidate.stat().st_size + line_bytes <= self._audit_log_max_file_bytes
+            ):
+                return candidate
+            idx += 1
+
+    def _prune_audit_logs_locked(
+        self,
+        *,
+        active_file: Path | None = None,
+        now: datetime | None = None,
+    ) -> list[Path]:
+        """Prune JSONL logs exceeding retention days or cumulative size cap."""
+        effective_now = now or datetime.now(UTC)
+        cutoff_date = (effective_now - timedelta(days=self._audit_log_max_retention_days)).date()
+        pruned: list[Path] = []
+        remaining: list[tuple[str, int, Path]] = []
+
+        for path in sorted(self._audit_log_dir.glob("audit-*.jsonl")):
+            if active_file is not None and path.resolve() == active_file.resolve():
+                remaining.append((effective_now.strftime("%Y-%m-%d"), path.stat().st_size, path))
+                continue
+            match = _AUDIT_LOG_DATE_RE.match(path.name)
+            if not match:
+                continue
+            file_date_str = match.group(1)
+            try:
+                file_date = datetime.strptime(file_date_str, "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if file_date < cutoff_date:
+                path.unlink(missing_ok=True)
+                pruned.append(path)
+            else:
+                seq_num = int(match.group(2)) if match.group(2) else 0
+                remaining.append((f"{file_date_str}-{seq_num:06d}", path.stat().st_size, path))
+
+        total_bytes = sum(item[1] for item in remaining)
+        if total_bytes > self._audit_log_max_total_bytes:
+            remaining.sort(key=lambda item: item[0])
+            for _, size_bytes, path in remaining:
+                if total_bytes <= self._audit_log_max_total_bytes:
+                    break
+                if active_file is not None and path.resolve() == active_file.resolve():
+                    continue
+                path.unlink(missing_ok=True)
+                pruned.append(path)
+                total_bytes -= size_bytes
+
+        return pruned
+
+    def prune_audit_logs(self, *, now: datetime | None = None) -> list[Path]:
+        """Enforce 30-day / 500MB JSONL retention pruning under FileLock."""
+        with self._write_lock():
+            return self._prune_audit_logs_locked(now=now)
+
+    def _append_daily_jsonl(
+        self,
+        record: dict[str, Any],
+        *,
+        now: datetime | None = None,
+    ) -> Path:
+        effective_now = now or datetime.now(UTC)
+        date_str = effective_now.strftime("%Y-%m-%d")
         line = json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n"
-        with self._write_lock(), log_file.open("a", encoding="utf-8") as handle:
-            handle.write(line)
+        line_bytes = len(line.encode("utf-8"))
+        with self._write_lock():
+            log_file = self._select_daily_jsonl_target(date_str, line_bytes)
+            with log_file.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+            self._prune_audit_logs_locked(active_file=log_file, now=effective_now)
+            return log_file
 
     def get_plan(self, plan_id: str, tenant_id: str) -> dict[str, Any] | None:
         """Lock-free MVCC read scoped strictly by tenant_id."""
@@ -763,11 +970,201 @@ class AuditLedgerStore:
         finally:
             conn.close()
 
+    def wal_checkpoint_passive(self) -> None:
+        """Execute periodic PRAGMA wal_checkpoint(PASSIVE) under write FileLock."""
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+            finally:
+                conn.close()
+
     def wal_checkpoint_truncate(self) -> None:
         """Execute PRAGMA wal_checkpoint(TRUNCATE) under write FileLock."""
         with self._write_lock():
             conn = self._connect()
             try:
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            finally:
+                conn.close()
+
+    def wal_checkpoint_if_needed(self) -> str:
+        """Run TRUNCATE if *.db-wal exceeds threshold, otherwise PASSIVE."""
+        wal_path = Path(f"{self._db_path}-wal")
+        if wal_path.exists() and wal_path.stat().st_size > self._wal_checkpoint_max_bytes:
+            self.wal_checkpoint_truncate()
+            return "TRUNCATE"
+        self.wal_checkpoint_passive()
+        return "PASSIVE"
+
+    def get_in_memory_metrics(self, tenant_id: str | None = None) -> dict[str, int]:
+        """Return thread-safe in-memory TPRM audit ledger metrics snapshot."""
+        return self._metrics.snapshot(tenant_id=tenant_id)
+
+    def verify_decision_ledger_chain(self) -> tuple[bool, str | None]:
+        """Verify SHA-256 hash chain, seq continuity, and HMAC-SHA256 on decision_ledger."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT seq, tenant_id, principal_id, event_type, plan_id, plan_digest,
+                       policy_version_hash, payload_json, prev_hash, entry_hash,
+                       entry_hmac, created_at_ms
+                FROM decision_ledger
+                ORDER BY seq ASC
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+
+        expected_seq = 1
+        expected_prev_hash = _GENESIS_HASH
+        for row in rows:
+            seq = int(row["seq"])
+            if seq != expected_seq:
+                reason = f"SEQ_GAP_AT_{expected_seq}_GOT_{seq}"
+                self._record_integrity_failure(reason)
+                return False, reason
+
+            if str(row["prev_hash"]) != expected_prev_hash:
+                reason = f"PREV_HASH_MISMATCH_AT_SEQ_{seq}"
+                self._record_integrity_failure(reason)
+                return False, reason
+
+            canonical_entry = json.dumps(
+                {
+                    "created_at_ms": int(row["created_at_ms"]),
+                    "event_type": str(row["event_type"]),
+                    "payload_json": str(row["payload_json"]),
+                    "plan_digest": str(row["plan_digest"]),
+                    "plan_id": str(row["plan_id"]),
+                    "policy_version_hash": str(row["policy_version_hash"]),
+                    "principal_id": str(row["principal_id"]),
+                    "tenant_id": str(row["tenant_id"]),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            recomputed_hash = hashlib.sha256(
+                f"{expected_prev_hash}{canonical_entry}".encode()
+            ).hexdigest()
+            if not hmac.compare_digest(str(row["entry_hash"]), recomputed_hash):
+                reason = f"ENTRY_HASH_MISMATCH_AT_SEQ_{seq}"
+                self._record_integrity_failure(reason)
+                return False, reason
+
+            expected_hmac = hmac.new(
+                self._signing_secret.encode("utf-8"),
+                f"ledger-v1:{recomputed_hash}".encode(),
+                hashlib.sha256,
+            ).hexdigest()
+            if not hmac.compare_digest(str(row["entry_hmac"]), expected_hmac):
+                reason = f"ENTRY_HMAC_MISMATCH_AT_SEQ_{seq}"
+                self._record_integrity_failure(reason)
+                return False, reason
+
+            expected_seq += 1
+            expected_prev_hash = recomputed_hash
+
+        self._ledger_integrity_ok = True
+        self._ledger_integrity_error = None
+        return True, None
+
+    def _record_integrity_failure(self, reason: str) -> None:
+        self._ledger_integrity_ok = False
+        self._ledger_integrity_error = reason
+        _logger.critical("LEDGER_INTEGRITY_VIOLATION detected: %s", reason)
+        if self._observability is not None:
+            self._observability.record_ledger_integrity_failure(reason=reason)
+
+    def anchor_daily_chain_head(self, *, now: datetime | None = None) -> dict[str, Any]:
+        """Anchor the current decision_ledger chain head into the daily JSONL log."""
+        effective_now = now or datetime.now(UTC)
+        conn = self._connect()
+        try:
+            head = conn.execute(
+                """
+                SELECT seq, entry_hash, entry_hmac, created_at_ms
+                FROM decision_ledger
+                ORDER BY seq DESC
+                LIMIT 1
+                """
+            ).fetchone()
+        finally:
+            conn.close()
+
+        anchor_record: dict[str, Any] = {
+            "event_type": "CHAIN_HEAD_ANCHOR",
+            "date": effective_now.strftime("%Y-%m-%d"),
+            "seq": int(head["seq"]) if head else 0,
+            "entry_hash": str(head["entry_hash"]) if head else _GENESIS_HASH,
+            "entry_hmac": str(head["entry_hmac"]) if head else "",
+            "anchored_at": effective_now.isoformat(),
+        }
+        self._append_daily_jsonl(anchor_record, now=effective_now)
+        return anchor_record
+
+    def sweep_expired_records(self, *, now_ms: int | None = None) -> dict[str, int]:
+        """Emit EXPIRED ledger events for unconsumed expired checkpoints and prune TTL rows."""
+        effective_now_ms = (
+            now_ms if now_ms is not None else int(datetime.now(UTC).timestamp() * 1000)
+        )
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    expired_rows = conn.execute(
+                        """
+                        SELECT checkpoint_id, plan_id, tenant_id, requester_id,
+                               policy_version_hash
+                        FROM hitl_checkpoints
+                        WHERE consumed_at_ms IS NULL AND expires_at_ms <= ?
+                        """,
+                        (effective_now_ms,),
+                    ).fetchall()
+
+                    for row in expired_rows:
+                        plan_row = conn.execute(
+                            "SELECT plan_digest FROM audit_plans "
+                            "WHERE plan_id = ? AND tenant_id = ?",
+                            (str(row["plan_id"]), str(row["tenant_id"])),
+                        ).fetchone()
+                        plan_digest = str(plan_row["plan_digest"]) if plan_row else _GENESIS_HASH
+                        self._append_ledger_entry_tx(
+                            conn,
+                            tenant_id=str(row["tenant_id"]),
+                            principal_id=str(row["requester_id"]),
+                            event_type="EXPIRED",
+                            plan_id=str(row["plan_id"]),
+                            plan_digest=plan_digest,
+                            policy_version_hash=str(row["policy_version_hash"]),
+                            payload={"checkpoint_id": str(row["checkpoint_id"])},
+                            now_ms=effective_now_ms,
+                        )
+
+                    cur_chk = conn.execute(
+                        "DELETE FROM hitl_checkpoints WHERE expires_at_ms <= ?",
+                        (effective_now_ms,),
+                    )
+                    cur_cache = conn.execute(
+                        "DELETE FROM semantic_cache WHERE expires_at_ms <= ?",
+                        (effective_now_ms,),
+                    )
+                    cur_mem = conn.execute(
+                        "DELETE FROM long_term_memories WHERE expires_at_ms <= ?",
+                        (effective_now_ms,),
+                    )
+                    conn.execute("COMMIT;")
+                    return {
+                        "expired_checkpoints": int(len(expired_rows)),
+                        "pruned_checkpoints": int(cur_chk.rowcount),
+                        "expired_cache_entries": int(cur_cache.rowcount),
+                        "expired_memories": int(cur_mem.rowcount),
+                    }
+                except Exception:
+                    conn.execute("ROLLBACK;")
+                    raise
             finally:
                 conn.close()

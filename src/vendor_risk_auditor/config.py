@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     catalog_path: Path = Path("config/tprm_catalog.json")
     filelock_timeout_sec: float = Field(default=10.0, gt=0.0)
     decision_ledger_retention_days: int = Field(default=2555, ge=1)
+    audit_log_max_file_mb: int = Field(default=50, ge=1)
+    audit_log_max_retention_days: int = Field(default=30, ge=1)
+    audit_log_max_size_mb: int = Field(default=500, ge=1)
+    wal_checkpoint_max_mb: int = Field(default=50, ge=1)
+    long_term_memory_ttl_days: int = Field(default=90, ge=1)
 
     # Tenant-Partitioned Semantic Cache
     semantic_cache_ttl_sec: int = Field(default=3600, ge=1)
