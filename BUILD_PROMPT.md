@@ -88,3 +88,26 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-2): ...`); and emit the Phase 3 5-Part Handoff Prompt.
 ```
+
+
+
+---
+
+## Phase 2: Modular Core Architecture & Contract Isolation
+
+### Completed Summary
+- Completed Tasks `2.1–2.3` (`Enterprise_Blueprint.md` lines 76–90): decomposed `src/vendor_risk_auditor/` into `config.py`, `models/`, `guardrails/`, `heuristics/`, `reasoner/`, `ledger/`, `mcp/`, and `cli.py` with backward-compatibility shims in `__init__.py`.
+- Enforced Pydantic v2 `ConfigDict(extra="forbid", frozen=True)`, strict `ActionType` Enum allowlist, `^[a-zA-Z0-9_-]{3,64}$` identifier validation with zero `"*"` wildcards, `<= 300s` UTC TTL on `AuditPlan`, fail-closed production `Settings` checks, and explicit `encoding="utf-8"` on all file I/O.
+- Authored `tests/test_schemas.py` and `tests/test_heuristics.py`: `ruff check`, `ruff format --check`, `mypy src/` (`27` source files, `0` issues), and `pytest` (`17 passed`, `0 warnings`, `91.94%` coverage) all passed.
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.13` Phase 2 `[Est. chars//4]`; `$0.33` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `2.1–2.3`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 3 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 3: Gemini 3.8 Flash High Reasoner & Multi-Model Resilience)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 3 (Tasks `3.1–3.12`; `Enterprise_Blueprint.md` lines 93–108) for `Vendor Risk Auditor` (`vendor-risk-auditor`): implement dynamic `thinkingBudget`, `8192` token ceiling, session/daily cost circuit breakers, total exception cascade, RAM watchdog, `OpenRouterFallbackClient` with `<think>` stripping, `clean_gemini_schema()` OpenAPI 3.0 sanitization, exponential backoff/jitter, `modular_prompt.md` + `prompts/modules/`, `skills/<skill_name>/SKILL.md`, Hybrid RRF (`k=60`) + citation grounding, and tenant-scoped semantic cache (`>= 0.96`).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.5, §3.7, §3.9, lines 147–190), `Enterprise_Blueprint.md` (lines 93–108), and `docs/TRD.md` (§4–§5).
+3. **Explicit Domain & Security Constraints:** Never hardcode `gemini-3.8-flash-high` (load from `config.gemini_model_name`); enforce `maxOutputTokens <= 8192`, `MAX_SESSION_TOKEN_BUDGET=500000`, `DAILY_API_COST_LIMIT_USD=10.00`, and `1750MB` RAM watchdog; wrap untrusted telemetry in `<untrusted_telemetry_data>` with case-insensitive delimiter sanitization; enforce `Path.resolve().is_relative_to(skills_dir.resolve())` and `not path.is_symlink()` on `SKILL.md` loaders; sanitize SQLite `FTS5` `MATCH` queries and pre-filter by `tenant_id` before RRF/cosine ranking; bypass semantic cache when `risk_score >= 3` and always pass cache hits through `GuardrailEngine` + fresh HMAC-SHA256 re-sealing.
+4. **TDD & Verification Gate:** Author `tests/test_reasoner.py` covering `thinkingBudget`, `8192` cap, fallback cascade, `clean_gemini_schema()`, `<think>` stripping, RRF + negation-aware citation grounding, and tenant-scoped semantic cache, and run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-3): ...`); and emit the Phase 4 5-Part Handoff Prompt.
+```

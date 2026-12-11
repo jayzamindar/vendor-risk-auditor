@@ -27,17 +27,16 @@
 - `Forensics.md` - On-demand read-only audit report generated only during `AUDIT ONLY` runs.
 - `init_project.py` - Zero-dependency bootstrapper (`--retrofit`, `--brief-file`, `--domain-brief`, `--scaffold-dirs`, `--git-init`).
 
-## Scaffold Target Layout (`src/vendor_risk_auditor/`)
-- `config.py` - Pydantic settings, model identifiers, memory/token thresholds, secrets.
-- `models/` - Pydantic v2 data contracts, ActionType Enum, telemetry, plans.
-- `guardrails/` - Safety scoring, quarantine patterns, deterministic IAM/rollback synthesis.
-- `heuristics/` - Offline deterministic rule engines, pricing catalog lookups.
-- `reasoner/` - Gemini client (thinkingBudget, responseSchema), OpenRouter fallback.
-- `ledger/` - SQLite WAL persistent audit store with per-op FileLock, `MemoryService`, FTS5 RRF, HITL checkpoints, tenant semantic cache, & hash-chained `decision_ledger` (`ADV-008`).
-- `mcp/` - Dual-transport MCP server (`stdio` & SSE, `POST /v1/plans/{plan_id}/resume`, `api_principals` / `X-Principal-Key` tenant derivation `ADV-007`) + optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks`).
-- `ingestion/` - Isolated `pypdf` child-process worker (512MB / 2 workers / 30s / 500 pages / 2M chars, `ADV-006`).
-- `observability.py` - OpenTelemetry spans, metrics, and structured logging.
-- `cli.py` - Click console entrypoint commands (`vendor-risk-auditor`).
+## Implemented Package Layout (`src/vendor_risk_auditor/`)
+- `__init__.py` - Backward-compatibility shim exports (`Config`, `Settings`, `GuardrailEngine`, `HeuristicEngine`, `AuditLedgerStore`, `create_app`, `main`).
+- `config.py` - `Settings` / `Config` (`pydantic-settings`), 27 env keys, fail-closed production secret/auth checks.
+- `models/` - `telemetry.py` (`ActionType`, `VendorSecurityPacket`, `CitationSpan`), `remediation.py` (`AuditPlan` <=300s UTC TTL, `RollbackSnapshot`), `audit.py` (`DecisionLedgerEntry`, `HITLCheckpoint`, `PrincipalRecord`).
+- `guardrails/` - `risk_scorer.py`, `quarantine.py` (`GuardrailEngine`, HMAC-SHA256 signing, prompt-injection & negation-aware citation checks), `iam_policy.py` (zero-wildcard `^[a-zA-Z0-9_-]{3,64}$`), `rollback.py`.
+- `heuristics/` - `encryption_rules.py`, `soc2_rules.py`, `legal_rules.py`, `cve_rules.py`, `engine.py` (`HeuristicEngine`, `CatalogNotFoundError`).
+- `reasoner/` - `client.py` (`GeminiReasonerClient`), `openrouter.py` (`OpenRouterFallbackClient`, `strip_think_and_fences`), `prompt_compiler.py` (secret redaction & `<untrusted_telemetry_data>`).
+- `ledger/` - `store.py` (`AuditLedgerStore` SQLite WAL + per-op `FileLock` writes + MVCC reads + UTF-8 JSONL).
+- `mcp/` - `server_stdio.py` (10MB raw-byte JSON-RPC 2.0), `server_sse.py` (FastAPI + 10MB body guard + timing-safe auth + `SensitiveQueryParamFilter`).
+- `cli.py` - Click CLI (`vendor-risk-auditor audit [--dry-run]`, `serve --transport stdio|sse`).
 
 ## Portable Agent Skills (`skills/`)
 - `skills/<skill_name>/SKILL.md` - Portable capability manifests & typed contracts (path-traversal & symlink guarded).

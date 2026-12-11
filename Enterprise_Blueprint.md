@@ -76,17 +76,17 @@ Every phase in this blueprint must satisfy the following **Definition of Done (D
 ### Phase 2: [DOMAIN: VENDOR RISK & TPRM] Modular Core Architecture & Contract Isolation
 *Goal: Structure the core package into clean, single-responsibility modules under `src/vendor_risk_auditor/` supporting Vendor Risk & TPRM ingestion, hybrid RAG, deterministic guardrails, and MCP.*
 
-- [ ] **2.1 Package Decomposition:** Author `src/vendor_risk_auditor/` with submodules:
-  - [ ] `config.py`: Centralized `pydantic-settings` configuration loading `GEMINI_MODEL_NAME` (default: `gemini-3.8-flash-high`), `MAX_OUTPUT_TOKENS=8192`, `MAX_PAYLOAD_SIZE_BYTES=10485760` (10MB), and `FILELOCK_TIMEOUT_SEC=10.0` dynamically with fail-closed production checks.
-  - [ ] `models/`: Strictly typed Pydantic v2 schemas: `ActionType` Enum mapping, `telemetry.py` (vendor security packets: JSON/Markdown/TXT + `pypdf` text-layer extraction with `chunk_sha256` & `page_number`, SOC2/DPA/SIG/IAM metadata), `remediation.py` (actions, plans, execution payloads with mandatory ISO-8601 UTC `issued_at`, `expires_at` [TTL $\le 300\text{s}$], and unique `plan_id` nonce for replay defense), `audit.py` (ledger events).
-  - [ ] `guardrails/`: `risk_scorer.py` (1–5 safety scoring), `quarantine.py` (mitigation verification, `PROMPT_INJECTION_DETECTED`, negation-aware `UNGROUNDED_CITATION`, and Enum validation fail-closed sequence), `iam_policy.py` (least-privilege vendor IAM & DLP boundary generator with `^[a-zA-Z0-9_-]{3,64}$` allowlist and zero `"*"` wildcards), and `rollback.py` (deterministic pre-revocation rollback snapshot synthesis).
-  - [ ] `heuristics/`: Deterministic TPRM rule engines: `soc2_rules.py`, `encryption_rules.py`, `legal_rules.py`, `cve_rules.py`, and `engine.py`.
-  - [ ] `reasoner/`: `client.py` (Gemini 3.8 Flash High client with 8192 output token ceiling), `openrouter.py` (secondary fallback client), and `prompt_compiler.py` (PII/secret redaction & anti-injection sanitization).
-  - [ ] `ledger/`: `store.py` thread-safe audit ledger with SQLite WAL persistence and write-only file locking preserving MVCC for reads.
-  - [ ] `mcp/`: Protocol servers: `server_stdio.py` (standard I/O JSON-RPC 2.0 with 10MB ceiling) and `server_sse.py` (FastAPI + Starlette SSE with 10MB body middleware).
-  - [ ] `cli.py`: Click CLI runner with audit, dry-run, and server execution subcommands.
-- [ ] **2.2 Backward Compatibility Shims:** Maintain necessary compatibility aliases to guarantee zero breaking changes across existing callers.
-- [ ] **2.3 Baseline Test Suite Validation:** Verify that all initial module imports and basic contract unit tests pass cleanly.
+- [x] **2.1 Package Decomposition:** Author `src/vendor_risk_auditor/` with submodules:
+  - [x] `config.py`: Centralized `pydantic-settings` configuration loading `GEMINI_MODEL_NAME` (default: `gemini-3.8-flash-high`), `MAX_OUTPUT_TOKENS=8192`, `MAX_PAYLOAD_SIZE_BYTES=10485760` (10MB), and `FILELOCK_TIMEOUT_SEC=10.0` dynamically with fail-closed production checks.
+  - [x] `models/`: Strictly typed Pydantic v2 schemas: `ActionType` Enum mapping, `telemetry.py` (vendor security packets: JSON/Markdown/TXT + `pypdf` text-layer extraction with `chunk_sha256` & `page_number`, SOC2/DPA/SIG/IAM metadata), `remediation.py` (actions, plans, execution payloads with mandatory ISO-8601 UTC `issued_at`, `expires_at` [TTL $\le 300\text{s}$], and unique `plan_id` nonce for replay defense), `audit.py` (ledger events).
+  - [x] `guardrails/`: `risk_scorer.py` (1–5 safety scoring), `quarantine.py` (mitigation verification, `PROMPT_INJECTION_DETECTED`, negation-aware `UNGROUNDED_CITATION`, and Enum validation fail-closed sequence), `iam_policy.py` (least-privilege vendor IAM & DLP boundary generator with `^[a-zA-Z0-9_-]{3,64}$` allowlist and zero `"*"` wildcards), and `rollback.py` (deterministic pre-revocation rollback snapshot synthesis).
+  - [x] `heuristics/`: Deterministic TPRM rule engines: `soc2_rules.py`, `encryption_rules.py`, `legal_rules.py`, `cve_rules.py`, and `engine.py`.
+  - [x] `reasoner/`: `client.py` (Gemini 3.8 Flash High client with 8192 output token ceiling), `openrouter.py` (secondary fallback client), and `prompt_compiler.py` (PII/secret redaction & anti-injection sanitization).
+  - [x] `ledger/`: `store.py` thread-safe audit ledger with SQLite WAL persistence and write-only file locking preserving MVCC for reads.
+  - [x] `mcp/`: Protocol servers: `server_stdio.py` (standard I/O JSON-RPC 2.0 with 10MB ceiling) and `server_sse.py` (FastAPI + Starlette SSE with 10MB body middleware).
+  - [x] `cli.py`: Click CLI runner with audit, dry-run, and server execution subcommands.
+- [x] **2.2 Backward Compatibility Shims:** Maintain necessary compatibility aliases to guarantee zero breaking changes across existing callers.
+- [x] **2.3 Baseline Test Suite Validation:** Verify that all initial module imports and basic contract unit tests pass cleanly.
 
 ---
 
