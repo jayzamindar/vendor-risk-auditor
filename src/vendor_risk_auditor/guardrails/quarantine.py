@@ -35,7 +35,7 @@ _INJECTION_PATTERNS = re.compile(
 )
 
 _NEGATION_REGEX = re.compile(
-    r"\b(?:not|no|planned|deprecated|never|without)\b",
+    r"\b(?:not|no|cannot|can't|won't|isn't|aren't|doesn't|didn't|planned|deprecated|never|without)\b",
     re.IGNORECASE,
 )
 

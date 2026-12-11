@@ -12,8 +12,12 @@ from vendor_risk_auditor.heuristics.cve_rules import evaluate_cve_rules
 from vendor_risk_auditor.heuristics.encryption_rules import RuleFinding, evaluate_encryption_rules
 from vendor_risk_auditor.heuristics.legal_rules import evaluate_legal_rules
 from vendor_risk_auditor.heuristics.soc2_rules import evaluate_soc2_rules
-from vendor_risk_auditor.models.remediation import AuditPlan
-from vendor_risk_auditor.models.telemetry import ActionType, VendorSecurityPacket
+from vendor_risk_auditor.models.remediation import AuditPlan, RiskScore
+from vendor_risk_auditor.models.telemetry import (
+    VALID_ACTION_TYPES,
+    ActionType,
+    VendorSecurityPacket,
+)
 
 _ACTION_SEVERITY: dict[ActionType, int] = {
     "APPROVE_VENDOR_STANDARD": 1,
@@ -153,3 +157,32 @@ class HeuristicEngine:
                 catalog_path=None,
             )
             return plan, True
+
+    def apply_safety_floors(
+        self,
+        packet: VendorSecurityPacket,
+        *,
+        proposed_action: str,
+        proposed_risk_score: RiskScore,
+        proposed_mitigations: tuple[str, ...],
+    ) -> tuple[str, RiskScore, tuple[str, ...]]:
+        """Enforce deterministic TPRM risk and action floors on LLM-proposed plans."""
+        if proposed_action not in VALID_ACTION_TYPES:
+            return proposed_action, proposed_risk_score, proposed_mitigations
+
+        floor_plan = self.evaluate(packet, dry_run=True, catalog_path=None)
+        if (
+            floor_plan.risk_score > proposed_risk_score
+            or _ACTION_SEVERITY[floor_plan.action_type] > _ACTION_SEVERITY[proposed_action]  # type: ignore[index]
+        ):
+            final_risk = max(proposed_risk_score, floor_plan.risk_score)
+            final_action = (
+                floor_plan.action_type
+                if _ACTION_SEVERITY[floor_plan.action_type] > _ACTION_SEVERITY[proposed_action]  # type: ignore[index]
+                else proposed_action
+            )
+            merged_mitigations = tuple(
+                dict.fromkeys((*proposed_mitigations, *floor_plan.mitigations))
+            )
+            return final_action, final_risk, merged_mitigations
+        return proposed_action, proposed_risk_score, proposed_mitigations

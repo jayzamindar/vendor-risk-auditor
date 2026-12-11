@@ -209,14 +209,20 @@ class GeminiReasonerClient:
 
             parsed = json.loads(raw_text)
             action = RemediationAction.model_validate(parsed)
+            safe_action, safe_risk, safe_mitigations = self._heuristics.apply_safety_floors(
+                packet,
+                proposed_action=action.action_type,
+                proposed_risk_score=action.risk_score,
+                proposed_mitigations=action.mitigations,
+            )
             return self._guardrails.build_validated_plan(
                 vendor_id=packet.vendor_id,
                 tenant_id=packet.tenant_id,
                 requester_id=packet.requester_id,
-                action_type=action.action_type,
-                risk_score=action.risk_score,
+                action_type=safe_action,
+                risk_score=safe_risk,
                 rationale=action.rationale,
-                mitigations=action.mitigations,
+                mitigations=safe_mitigations,
                 citations=action.citations or packet.citations,
                 raw_text=packet.raw_text,
                 engine_source="primary",

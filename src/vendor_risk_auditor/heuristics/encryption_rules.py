@@ -24,7 +24,8 @@ class RuleFinding:
 def evaluate_encryption_rules(packet: VendorSecurityPacket) -> list[RuleFinding]:
     """Enforce AES-256 at-rest and TLS 1.2+ in-transit floor for PII/PHI vendors."""
     findings: list[RuleFinding] = []
-    handles_sensitive = any(c in _SENSITIVE_CLASSES for c in packet.data_classifications)
+    normalized_classes = {normalize_nfkc(c).upper() for c in packet.data_classifications}
+    handles_sensitive = bool(normalized_classes & _SENSITIVE_CLASSES)
     if not handles_sensitive:
         return findings
 

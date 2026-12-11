@@ -61,3 +61,7 @@
 - `test_phase7_coverage.py` - FTS5 sanitization, RRF NFKC citations, HITL CAS + `/v1/plans/{id}/resume`, semantic cache isolation, resilience, and CLI.
 - `test_golden_evals.py` - Deterministic `EVAL-001`–`EVAL-011` trajectory & Primary/Secondary/Tertiary scorecard gate.
 - `test_deploy_manifests.py` - Phase 8 CIS Docker hardening, `2048MB` memory limit, UID `10001`, `/v1/health` probe, `DECISION_LEDGER_RETENTION_DAYS=2555`, and secret-store checks across Compose & multi-cloud manifests.
+- `test_phase12_adversarial.py` - Phase 12 adversarial regression tests (`ADV-12-001` Primary/Secondary TPRM safety floor enforcement, `ADV-12-002` NFKC encryption classification, `ADV-12-003` `"cannot"`/contraction negation-aware citations, and 365/90-day boundary checks).
+
+## Release Status
+- **v1.0.0** — Phases `-1` through `12` complete; all verification gates passing (`>= 90%` coverage).

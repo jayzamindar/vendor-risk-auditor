@@ -3,7 +3,7 @@
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=github-actions&logoColor=white)](Enterprise_Blueprint.md)
 [![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](Enterprise_Blueprint.md)
 [![Coverage >=90%](https://img.shields.io/badge/Coverage-%E2%89%A590%25-2EA44F)](Enterprise_Blueprint.md)
-[![Release](https://img.shields.io/badge/Release-v1.2.0-blue)](Enterprise_Blueprint.md)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-blue)](Enterprise_Blueprint.md)
 
 > **Vendor Risk Auditor eliminates unverified TPRM compliance approvals by pairing isolated `pypdf` ingestion, hybrid FTS5 + `numpy` RAG, constrained LLM reasoning, deterministic guardrails, and a hash-chained `decision_ledger` inside a 2048MB container.**
 
@@ -271,7 +271,10 @@ flowchart TD
 - [Product Requirements Document (`docs/PRD.md`)](docs/PRD.md) — Functional capabilities (`FS-1`–`FS-8`), edge cases, and KPIs.
 - [Technical Requirements Document (`docs/TRD.md`)](docs/TRD.md) — Data contracts (`api_principals`, `decision_ledger`, `pypdf` worker), HMAC formulas, MCP schemas, and NFRs.
 - [System Architecture (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) — Numbered `0.–3.` C4 diagrams, sequence flows, MVCC architecture, and 4-tier HITL governance.
-- Scheduled for Phases 7–10: `docs/MANUAL_TESTING_GUIDE.md` (Phase 7.6), `docs/Cloud_Deployment_Guide.md` (Phase 8), and `docs/MONITORING_AND_OBSERVABILITY.md` (Phase 10).
+- [Manual Testing Guide (`docs/MANUAL_TESTING_GUIDE.md`)](docs/MANUAL_TESTING_GUIDE.md) — Copy-pasteable PowerShell & Bash verification commands, sample JSON payloads, and CI-safe synthetic secrets.
+- [Cloud Deployment Guide (`docs/Cloud_Deployment_Guide.md`)](docs/Cloud_Deployment_Guide.md) — AWS ECS Fargate, Azure Container Apps, and Kubernetes `Recreate` deployment, secret rotation, and rollback runbooks.
+- [Ephemeral Ledger Guide (`docs/EPHEMERAL_LEDGER_GUIDE.md`)](docs/EPHEMERAL_LEDGER_GUIDE.md) — Serverless ephemeral SQLite WAL & JSONL persistence patterns.
+- [Monitoring & Observability (`docs/MONITORING_AND_OBSERVABILITY.md`)](docs/MONITORING_AND_OBSERVABILITY.md) — Golden signals, `2048MB`/`1750MB` RAM alerts, `decision_ledger` integrity checks, and CloudWatch/OTLP/Slack/PagerDuty routing.
 
 #### Governance, Study Guides, Evals & Audit Logs
 - [Master Engineering Handbook (`GEMINI.md`)](GEMINI.md) — Non-negotiable security invariants and engineering standards.

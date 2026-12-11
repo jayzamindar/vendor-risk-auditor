@@ -2,7 +2,7 @@
 
 **Project:** Vendor Risk Auditor (`vendor-risk-auditor`)  
 **Architecture Style:** Clean Modular Hexagonal (Ports & Adapters), Single-Container Golden Path (`<= 2048MB` RAM)  
-**Version:** `v1.2` (Phase 0 — Task `0.5`)  
+**Version:** `v1.0.0` (Phase 12 — Release Synchronized)  
 **Related Specs:** [docs/PRD.md](PRD.md) | [docs/TRD.md](TRD.md) | [docs/URD.md](URD.md)
 
 ---

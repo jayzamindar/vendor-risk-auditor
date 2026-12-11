@@ -297,3 +297,14 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes (`12.1–12.5`), and `BUILD_PROMPT.md`, commit a clean git state (`release(phase-12): ...`), and tag `v1.0.0`.
 ```
+
+
+---
+
+## Phase 12: Cross-Model Adversarial Audit & Wrinkle Elimination (`v1.0.0`)
+
+### Completed Summary
+- Completed Tasks `12.1–12.5` (`Enterprise_Blueprint.md` lines 269–286): executed the Phase 12 adversarial audit & wrinkle elimination workflow across heuristic thresholds, SQLite WAL/SSE concurrency, fallback cascades, compliance/bridge/subprocessor traps, and documentation drift.
+- Remediated confirmed findings **ADV-12-001** (`HeuristicEngine.apply_safety_floors()` enforced on Primary Gemini and Secondary OpenRouter LLM proposals), **ADV-12-002** (`normalize_nfkc` uppercase normalization in `encryption_rules.py`), **ADV-12-003** (expanded `_NEGATION_REGEX` in `guardrails/quarantine.py` for `"cannot"` and contractions), and **ADV-12-004** (full cross-document synchronization across `README.md`, `CHEATSHEET.md`, `docs/ARCHITECTURE.md`, `Blueprint_Production_Readiness_Report.md`, `PROJECT_MAP.md`, `Enterprise_Blueprint.md`, `AUDIT_REMEDIATION_LOG.md`, and `BUILD_PROMPT.md`).
+- Added permanent regression tests in [`tests/test_phase12_adversarial.py`](tests/test_phase12_adversarial.py) and verified `ruff check`, `ruff format --check` (`51` files), `mypy src/` (`39` source files, `0` issues), and `pytest` (`100 passed`, `90.53%` coverage >= `90%` gate).
+- Finalized **Section 3 of `AUDIT_REMEDIATION_LOG.md`** (`$0.07` Phase 12 `[Est. chars//4]`; `$1.19` cumulative excl. `v1.2` Red-Team vs. `$3.80` initial estimate, `496,698` total tokens) and tagged `v1.0.0`.

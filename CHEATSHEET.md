@@ -68,8 +68,6 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 
 ## 4. 12 Principal AI Architect & Security Interview Q&As
 
-> *Phase 12.5 Note: Customize metrics and domain examples below with actual shipped test counts, coverage %, and domain `ActionType` verbs before final release.*
-
 1. **How do you prevent an LLM from hallucinating dangerous or out-of-scope actions?**
    - Every proposed action is validated against a strict `ActionType` `Literal` Enum allowlist. Any unallowlisted verb triggers fail-closed quarantine (`quarantined=True`, `INVALID_ACTION_ENUM_TYPE`), and execution payloads are overwritten deterministically in Python.
 2. **How do you enforce Human-in-the-Loop (HITL) safety for high-risk operations?**
@@ -109,7 +107,7 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 
 | Metric | Initial Estimate (Phase -1) | Final Cumulative Actual (Phase 12.5) | Variance |
 |---|---|---|---|
-| **Active Coding Model(s)** | Gemini 4 Hydrogen (Medium) (`$1.25 / $5.00` per 1M) | *Pending Phase 12.5 reconciliation* | — |
-| **Total Input Tokens** | `1,265,000` | *Pending Phase 12.5 reconciliation* | — |
-| **Total Output Tokens** | `443,000` | *Pending Phase 12.5 reconciliation* | — |
-| **Total Build Cost (USD)** | `$3.80` | *Pending Phase 12.5 reconciliation* | — |
+| **Active Coding Model(s)** | Gemini 4 Hydrogen (Medium) (`$1.25 / $5.00` per 1M) | Gemini 4 Hydrogen (Medium) + Claude Opus 5.5 (`v1.2` Red-Team) | — |
+| **Total Input Tokens** | `1,265,000` | `295,600` (excl. `25,000` `v1.2` Red-Team; `320,600` incl.) | `-74.7%` |
+| **Total Output Tokens** | `443,000` | `170,098` (excl. `6,000` `v1.2` Red-Team; `176,098` incl.) | `-60.2%` |
+| **Total Build Cost (USD)** | `$3.80` | `$1.19` (excl. `v1.2` Red-Team; rate unconfirmed) | `-68.7%` |
