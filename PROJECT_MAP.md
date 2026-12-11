@@ -22,8 +22,9 @@
 - `pyproject.toml`, `.env.example`, `uv.lock` - PEP 517/621 packaging, 27 env keys, and deterministic lockfile (41 packages).
 - `.pre-commit-config.yaml` - Local pre-commit hooks (`ruff`, `mypy`, secret-hygiene, UTF-8 checks).
 - `evals/` - `golden_cases.json` (`EVAL-001`–`EVAL-011`), `runner.py` (`ScriptedAnswerLLM` & parallel engine grid), `scorecard.json`, `scorecard.md`.
-- `.github/workflows/ci.yml`, `Dockerfile`, `docker-compose.yml`, `.dockerignore` - Multi-version CI, CIS-hardened non-root container (`10001:10001`), and Compose stack.
-- `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`, `MANUAL_TESTING_GUIDE.md`.
+- `.github/workflows/ci.yml`, `Dockerfile`, `docker-compose.yml`, `docker-compose.prod.yml`, `.dockerignore` - Multi-version CI, CIS-hardened non-root container (`10001:10001`), and dev/prod Compose stacks.
+- `deploy/` - `vendor-risk-auditor-deploy.sh`, `aws-ecs-task-definition.json`, `azure-container-app.yaml`, `gcp-cloud-run.yaml`, `Dockerfile.serverless`, `SERVERLESS_BLUEPRINT.md`.
+- `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`, `MANUAL_TESTING_GUIDE.md`, `EPHEMERAL_LEDGER_GUIDE.md`.
 - `Blueprint_Repo_Baseline_AuditReport.md` - Phase 0.1 10-dimension pre-code baseline scorecard.
 - `Forensics.md` - On-demand read-only audit report generated only during `AUDIT ONLY` runs.
 - `init_project.py` - Zero-dependency bootstrapper (`--retrofit`, `--brief-file`, `--domain-brief`, `--scaffold-dirs`, `--git-init`).
@@ -58,3 +59,4 @@
 - `test_pdf_isolation.py` - PDF bomb, page/char limits, encrypted/active-content rejection, worker timeout (`ADV-006`).
 - `test_phase7_coverage.py` - FTS5 sanitization, RRF NFKC citations, HITL CAS + `/v1/plans/{id}/resume`, semantic cache isolation, resilience, and CLI.
 - `test_golden_evals.py` - Deterministic `EVAL-001`–`EVAL-011` trajectory & Primary/Secondary/Tertiary scorecard gate.
+- `test_deploy_manifests.py` - Phase 8 CIS Docker hardening, `2048MB` memory limit, UID `10001`, `/v1/health` probe, `DECISION_LEDGER_RETENTION_DAYS=2555`, and secret-store checks across Compose & multi-cloud manifests.

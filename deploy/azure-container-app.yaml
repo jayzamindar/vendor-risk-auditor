@@ -1,0 +1,140 @@
+apiVersion: "2024-03-01"
+type: Microsoft.App/containerApps
+name: vendor-risk-auditor
+location: <AZURE_REGION>
+identity:
+  type: SystemAssigned
+properties:
+  managedEnvironmentId: /subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>/providers/Microsoft.App/managedEnvironments/<ACA_ENV_NAME>
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: false
+      targetPort: 8080
+      transport: auto
+    secrets:
+      - name: mcp-api-key
+        keyVaultUrl: https://<KEY_VAULT_NAME>.vault.azure.net/secrets/mcp-api-key
+        identity: system
+      - name: plan-signing-secret
+        keyVaultUrl: https://<KEY_VAULT_NAME>.vault.azure.net/secrets/plan-signing-secret
+        identity: system
+      - name: webhook-secret
+        keyVaultUrl: https://<KEY_VAULT_NAME>.vault.azure.net/secrets/vendor-risk-auditor-webhook-secret
+        identity: system
+      - name: gemini-api-key
+        keyVaultUrl: https://<KEY_VAULT_NAME>.vault.azure.net/secrets/gemini-api-key
+        identity: system
+      - name: openrouter-api-key
+        keyVaultUrl: https://<KEY_VAULT_NAME>.vault.azure.net/secrets/openrouter-api-key
+        identity: system
+  template:
+    scale:
+      minReplicas: 0
+      maxReplicas: 1
+      rules:
+        - name: http-concurrency
+          http:
+            metadata:
+              concurrentRequests: "20"
+    volumes:
+      - name: vendor-data
+        storageType: AzureFile
+        storageName: vendor-risk-data
+      - name: vendor-audit-logs
+        storageType: AzureFile
+        storageName: vendor-risk-audit-logs
+      - name: tmp-ephemeral
+        storageType: EmptyDir
+    containers:
+      - name: vendor-risk-auditor
+        image: <ACR_NAME>.azurecr.io/vendor-risk-auditor:latest
+        resources:
+          cpu: 1.0
+          memory: 2Gi
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          runAsGroup: 10001
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: ENVIRONMENT
+            value: production
+          - name: REQUIRE_AUTH
+            value: "true"
+          - name: PORT
+            value: "8080"
+          - name: DB_PATH
+            value: /app/data/vendor_ledger.db
+          - name: AUDIT_LOG_DIR
+            value: /app/audit_logs
+          - name: DECISION_LEDGER_RETENTION_DAYS
+            value: "2555"
+          - name: GEMINI_MODEL_NAME
+            value: gemini-3.8-flash-high
+          - name: GEMINI_THINKING_BUDGET
+            value: "2048"
+          - name: MAX_OUTPUT_TOKENS
+            value: "8192"
+          - name: MAX_PAYLOAD_SIZE_BYTES
+            value: "10485760"
+          - name: MAX_SESSION_TOKEN_BUDGET
+            value: "500000"
+          - name: DAILY_API_COST_LIMIT_USD
+            value: "10.00"
+          - name: AUDIT_LOG_MAX_FILE_MB
+            value: "50"
+          - name: AUDIT_LOG_MAX_RETENTION_DAYS
+            value: "30"
+          - name: AUDIT_LOG_MAX_SIZE_MB
+            value: "500"
+          - name: WAL_CHECKPOINT_MAX_MB
+            value: "50"
+          - name: PDF_WORKER_MAX_MEMORY_MB
+            value: "512"
+          - name: PDF_MAX_CONCURRENT_WORKERS
+            value: "2"
+          - name: PDF_PARSE_TIMEOUT_SEC
+            value: "30"
+          - name: PDF_MAX_PAGES
+            value: "500"
+          - name: PDF_MAX_EXTRACTED_CHARS
+            value: "2000000"
+          - name: MCP_API_KEY
+            secretRef: mcp-api-key
+          - name: PLAN_SIGNING_SECRET
+            secretRef: plan-signing-secret
+          - name: VENDOR_RISK_AUDITOR_WEBHOOK_SECRET
+            secretRef: webhook-secret
+          - name: GEMINI_API_KEY
+            secretRef: gemini-api-key
+          - name: OPENROUTER_API_KEY
+            secretRef: openrouter-api-key
+        volumeMounts:
+          - volumeName: vendor-data
+            mountPath: /app/data
+          - volumeName: vendor-audit-logs
+            mountPath: /app/audit_logs
+          - volumeName: tmp-ephemeral
+            mountPath: /tmp
+        probes:
+          - type: Liveness
+            httpGet:
+              path: /v1/health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          - type: Readiness
+            httpGet:
+              path: /v1/ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3

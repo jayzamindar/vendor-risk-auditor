@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1
+# ==============================================================================
+# Vendor Risk Auditor — Serverless Container Dockerfile (Scale-to-Zero)
+# ==============================================================================
+# Optimized for AWS ECS Fargate, Azure Container Apps, and Google Cloud Run:
+#   - Non-root execution (UID/GID 10001, CIS Docker Benchmark)
+#   - Read-only root filesystem compatible (HOME=/tmp, writable /app/data & /app/audit_logs)
+#   - Fast cold-start via pre-compiled bytecode & single-worker async Uvicorn
+#   - Honors dynamic PORT env var (default 8080) and DECISION_LEDGER_RETENTION_DAYS=2555
+# ==============================================================================
+
+FROM python:3.13-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=0 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
+
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+
+RUN pip install --no-cache-dir . \
+    && python -m compileall -q /opt/venv/lib/python3.13/site-packages/vendor_risk_auditor
+
+FROM python:3.13-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONIOENCODING="utf-8" \
+    PATH="/opt/venv/bin:${PATH}" \
+    HOME="/tmp" \
+    ENVIRONMENT="production" \
+    REQUIRE_AUTH="true" \
+    DB_PATH="/app/data/vendor_ledger.db" \
+    AUDIT_LOG_DIR="/app/audit_logs" \
+    DECISION_LEDGER_RETENTION_DAYS="2555" \
+    PORT="8080"
+
+RUN groupadd --gid 10001 sentinel \
+    && useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home sentinel
+
+WORKDIR /app
+
+COPY --from=builder /opt/venv /opt/venv
+COPY config/ ./config/
+COPY prompts/ ./prompts/
+COPY skills/ ./skills/
+
+RUN mkdir -p /app/data /app/audit_logs \
+    && chown -R 10001:10001 /app
+
+USER 10001:10001
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request, sys; port = os.environ.get('PORT', '8080'); sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{port}/v1/health', timeout=3).status == 200 else 1)"]
+
+CMD ["sh", "-c", "exec uvicorn vendor_risk_auditor.mcp.server_sse:create_app --factory --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --timeout-graceful-shutdown 15"]

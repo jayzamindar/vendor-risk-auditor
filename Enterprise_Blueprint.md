@@ -185,14 +185,14 @@ Every phase in this blueprint must satisfy the following **Definition of Done (D
 ### Phase 8: [UNIVERSAL CORE / DEPLOYMENT PROFILE] Turnkey Standard Enterprise Cloud (AWS / Azure / Kubernetes) Production Deployment
 *Goal: Package and blueprint deployment options for Standard Enterprise Cloud (AWS / Azure / Kubernetes) compute environments.*
 
-- [ ] **8.1 Turnkey Compute & Multi-Cloud Deployment Blueprint:** Author `deploy/vendor-risk-auditor-deploy.sh`, `docker-compose.prod.yml` configured for Standard Enterprise Cloud (AWS / Azure / Kubernetes) hard-capping container memory at 2048MB (`mem_limit: 2048m`) and enforcing CIS Docker hardening defaults (`user: "10001:10001"`, `read_only: true`, `cap_drop: ["ALL"]`, `security_opt: ["no-new-privileges:true"]`, and `tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]`), plus turnkey multi-cloud deployment manifest templates across all 3 major clouds:
+- [x] **8.1 Turnkey Compute & Multi-Cloud Deployment Blueprint:** Author `deploy/vendor-risk-auditor-deploy.sh`, `docker-compose.prod.yml` configured for Standard Enterprise Cloud (AWS / Azure / Kubernetes) hard-capping container memory at 2048MB (`mem_limit: 2048m`) and enforcing CIS Docker hardening defaults (`user: "10001:10001"`, `read_only: true`, `cap_drop: ["ALL"]`, `security_opt: ["no-new-privileges:true"]`, and `tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]`), plus turnkey multi-cloud deployment manifest templates across all 3 major clouds:
   - `deploy/aws-ecs-task-definition.json` (AWS ECS Fargate)
   - `deploy/azure-container-app.yaml` (Azure Container Apps)
   - `deploy/gcp-cloud-run.yaml` (Google Cloud Run)
   all enforcing UID `10001`, `readOnlyRootFilesystem: true`, `2048MB` memory limit, `/v1/health` probe, and secret-store references.
-- [ ] **8.2 Serverless Container Blueprint:** Author serverless container deployment configuration and Dockerfile for zero-server, pay-per-request execution.
-- [ ] **8.3 Ephemeral Ledger Architecture Guide:** Author architectural guide detailing ephemeral storage considerations across serverless container runtimes and detailing persistent volume synchronization for ledger durability.
-- [ ] **8.4 Turnkey Deployment Verification:** Verify Docker Compose local stack with volume persistence (`./data:/app/data`) and simulate deployment script execution.
+- [x] **8.2 Serverless Container Blueprint:** Author serverless container deployment configuration and Dockerfile for zero-server, pay-per-request execution.
+- [x] **8.3 Ephemeral Ledger Architecture Guide:** Author architectural guide detailing ephemeral storage considerations across serverless container runtimes and detailing persistent volume synchronization for ledger durability.
+- [x] **8.4 Turnkey Deployment Verification:** Verify Docker Compose local stack with volume persistence (`./data:/app/data`) and simulate deployment script execution.
 
 ---
 

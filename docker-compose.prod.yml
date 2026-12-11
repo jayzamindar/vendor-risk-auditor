@@ -1,0 +1,67 @@
+services:
+  vendor-risk-auditor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: vendor-risk-auditor:prod
+    container_name: vendor-risk-auditor-prod
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ENVIRONMENT: production
+      REQUIRE_AUTH: "true"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME:-gemini-3.8-flash-high}
+      GEMINI_THINKING_BUDGET: ${GEMINI_THINKING_BUDGET:-2048}
+      MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-8192}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      MCP_API_KEY: ${MCP_API_KEY:?MCP_API_KEY must be set in production}
+      PLAN_SIGNING_SECRET: ${PLAN_SIGNING_SECRET:?PLAN_SIGNING_SECRET must be set in production}
+      VENDOR_RISK_AUDITOR_WEBHOOK_SECRET: ${VENDOR_RISK_AUDITOR_WEBHOOK_SECRET:?VENDOR_RISK_AUDITOR_WEBHOOK_SECRET must be set in production}
+      MAX_PAYLOAD_SIZE_BYTES: "10485760"
+      MAX_SESSION_TOKEN_BUDGET: "500000"
+      DAILY_API_COST_LIMIT_USD: "10.00"
+      DB_PATH: /app/data/vendor_ledger.db
+      AUDIT_LOG_DIR: /app/audit_logs
+      DECISION_LEDGER_RETENTION_DAYS: "2555"
+      AUDIT_LOG_MAX_FILE_MB: "50"
+      AUDIT_LOG_MAX_RETENTION_DAYS: "30"
+      AUDIT_LOG_MAX_SIZE_MB: "500"
+      WAL_CHECKPOINT_MAX_MB: "50"
+      PDF_WORKER_MAX_MEMORY_MB: "512"
+      PDF_MAX_CONCURRENT_WORKERS: "2"
+      PDF_PARSE_TIMEOUT_SEC: "30"
+      PDF_MAX_PAGES: "500"
+      PDF_MAX_EXTRACTED_CHARS: "2000000"
+      PORT: "8080"
+    volumes:
+      - ./data:/app/data
+      - ./audit_logs:/app/audit_logs
+    mem_limit: 2048m
+    pids_limit: 128
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped

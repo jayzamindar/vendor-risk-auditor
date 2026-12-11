@@ -213,3 +213,25 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-8): ...`); and emit the Phase 9 5-Part Handoff Prompt.
 ```
+
+
+
+---
+
+## Phase 8: Turnkey Standard Enterprise Cloud Production Deployment
+
+### Completed Summary
+- Completed Tasks `8.1–8.4` (`Enterprise_Blueprint.md` lines 185–196): authored `docker-compose.prod.yml` and `deploy/vendor-risk-auditor-deploy.sh` (`set -euo pipefail`, `LC_ALL=C.UTF-8`, `--dry-run`, `--cloud aws|azure|gcp`), multi-cloud manifests (`deploy/aws-ecs-task-definition.json`, `deploy/azure-container-app.yaml`, `deploy/gcp-cloud-run.yaml`) enforcing CIS hardening (`10001:10001`, `readOnlyRootFilesystem: true`, `cap_drop: ["ALL"]`, `2048MB` memory ceiling, `/v1/health` probe, secret-store references, `DECISION_LEDGER_RETENTION_DAYS=2555`), serverless container blueprint (`deploy/Dockerfile.serverless`, `deploy/SERVERLESS_BLUEPRINT.md`), ephemeral ledger guide (`docs/EPHEMERAL_LEDGER_GUIDE.md`), and `tests/test_deploy_manifests.py`.
+- Verified `docker compose -f docker-compose.prod.yml config --quiet`, `ruff check`, `ruff format --check`, `mypy src/` (`39` source files, `0` issues), and `pytest` (`78 passed`, `90.81%` coverage >= `90%` gate).
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.07` Phase 8 `[Est. chars//4]`; `$0.95` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `8.1–8.4`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 9 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 9: Enterprise Security Hardening & Zero-Hallucination Guardrails)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 9 (Tasks `9.1–9.22`; `Enterprise_Blueprint.md` lines 199–223) for `Vendor Risk Auditor` (`vendor-risk-auditor`): audit and systematize all 22 Phase 9 security & zero-hallucination controls into permanent automated invariants in `tests/test_phase9_hardening.py` (verifying any gaps in SSE auth/10MB/async offloading, HMAC-SHA256 `execution_payload` sealing & anti-replay TTL, SOC2/bridge/BAA/SCCs/quarantine floors, `responseSchema` sanitization + live/mocked Protobuf pre-flight, `<think>` stripping, `SensitiveQueryParamFilter`, `CatalogNotFoundError`, IAM/DLP `^[a-zA-Z0-9_-]{3,64}$`, and pre-commit hygiene).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.1–§3.9, lines 110–185), `Enterprise_Blueprint.md` (lines 199–223), and `tests/test_phase9_hardening.py` (if present).
+3. **Explicit Domain & Security Constraints:** Enforce canonical JSON HMAC-SHA256 (`sort_keys=True, separators=(',', ':'), ensure_ascii=False`) including `execution_payload`, `<= 300s` TTL (`current_time >= expires_at` rejected), Unicode NFKC normalization, `ALLOWED_GEMINI_FIELDS` + `anyOf` collapse + `execution_payload` exclusion, `^[a-zA-Z0-9_-]{3,64}$` with zero `"*"` wildcards, `hmac.compare_digest()`, `encoding="utf-8"`, and zero test-tampering/self-mocking.
+4. **TDD & Verification Gate:** Expand/verify `tests/test_phase9_hardening.py` covering all 22 controls, and run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-9): ...`); and emit the Phase 10 5-Part Handoff Prompt.
+```

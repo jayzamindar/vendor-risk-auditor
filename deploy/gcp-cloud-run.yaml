@@ -1,0 +1,140 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: vendor-risk-auditor
+  annotations:
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/execution-environment: gen2
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/container-dependencies: "{}"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 300
+      serviceAccountName: vendor-risk-auditor@<GCP_PROJECT_ID>.iam.gserviceaccount.com
+      volumes:
+        - name: vendor-data
+          csi:
+            driver: gcsfuse.run.googleapis.com
+            volumeAttributes:
+              bucketName: <GCP_LEDGER_BUCKET>
+        - name: vendor-audit-logs
+          csi:
+            driver: gcsfuse.run.googleapis.com
+            volumeAttributes:
+              bucketName: <GCP_AUDIT_LOGS_BUCKET>
+        - name: tmp-ephemeral
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+      containers:
+        - name: vendor-risk-auditor
+          image: <GCP_REGION>-docker.pkg.dev/<GCP_PROJECT_ID>/vendor-risk-auditor/app:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: 2048Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: ENVIRONMENT
+              value: production
+            - name: REQUIRE_AUTH
+              value: "true"
+            - name: DB_PATH
+              value: /app/data/vendor_ledger.db
+            - name: AUDIT_LOG_DIR
+              value: /app/audit_logs
+            - name: DECISION_LEDGER_RETENTION_DAYS
+              value: "2555"
+            - name: GEMINI_MODEL_NAME
+              value: gemini-3.8-flash-high
+            - name: GEMINI_THINKING_BUDGET
+              value: "2048"
+            - name: MAX_OUTPUT_TOKENS
+              value: "8192"
+            - name: MAX_PAYLOAD_SIZE_BYTES
+              value: "10485760"
+            - name: MAX_SESSION_TOKEN_BUDGET
+              value: "500000"
+            - name: DAILY_API_COST_LIMIT_USD
+              value: "10.00"
+            - name: AUDIT_LOG_MAX_FILE_MB
+              value: "50"
+            - name: AUDIT_LOG_MAX_RETENTION_DAYS
+              value: "30"
+            - name: AUDIT_LOG_MAX_SIZE_MB
+              value: "500"
+            - name: WAL_CHECKPOINT_MAX_MB
+              value: "50"
+            - name: PDF_WORKER_MAX_MEMORY_MB
+              value: "512"
+            - name: PDF_MAX_CONCURRENT_WORKERS
+              value: "2"
+            - name: PDF_PARSE_TIMEOUT_SEC
+              value: "30"
+            - name: PDF_MAX_PAGES
+              value: "500"
+            - name: PDF_MAX_EXTRACTED_CHARS
+              value: "2000000"
+            - name: MCP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-mcp-api-key
+                  key: latest
+            - name: PLAN_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-plan-signing-secret
+                  key: latest
+            - name: VENDOR_RISK_AUDITOR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-webhook-secret
+                  key: latest
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-gemini-api-key
+                  key: latest
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-openrouter-api-key
+                  key: latest
+          volumeMounts:
+            - name: vendor-data
+              mountPath: /app/data
+            - name: vendor-audit-logs
+              mountPath: /app/audit_logs
+            - name: tmp-ephemeral
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /v1/health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

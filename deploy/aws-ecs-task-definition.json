@@ -1,0 +1,204 @@
+{
+  "family": "vendor-risk-auditor",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/vendorRiskAuditorTaskRole",
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "volumes": [
+    {
+      "name": "vendor-data",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "<EFS_FILESYSTEM_ID>",
+        "rootDirectory": "/vendor-risk-auditor/data",
+        "transitEncryption": "ENABLED"
+      }
+    },
+    {
+      "name": "vendor-audit-logs",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "<EFS_FILESYSTEM_ID>",
+        "rootDirectory": "/vendor-risk-auditor/audit_logs",
+        "transitEncryption": "ENABLED"
+      }
+    },
+    {
+      "name": "tmp-ephemeral"
+    }
+  ],
+  "containerDefinitions": [
+    {
+      "name": "vendor-risk-auditor",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/vendor-risk-auditor:latest",
+      "essential": true,
+      "user": "10001:10001",
+      "readonlyRootFilesystem": true,
+      "memory": 2048,
+      "memoryReservation": 1024,
+      "linuxParameters": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        }
+      },
+      "portMappings": [
+        {
+          "containerPort": 8080,
+          "hostPort": 8080,
+          "protocol": "tcp"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "vendor-data",
+          "containerPath": "/app/data",
+          "readOnly": false
+        },
+        {
+          "sourceVolume": "vendor-audit-logs",
+          "containerPath": "/app/audit_logs",
+          "readOnly": false
+        },
+        {
+          "sourceVolume": "tmp-ephemeral",
+          "containerPath": "/tmp",
+          "readOnly": false
+        }
+      ],
+      "environment": [
+        {
+          "name": "ENVIRONMENT",
+          "value": "production"
+        },
+        {
+          "name": "REQUIRE_AUTH",
+          "value": "true"
+        },
+        {
+          "name": "PORT",
+          "value": "8080"
+        },
+        {
+          "name": "DB_PATH",
+          "value": "/app/data/vendor_ledger.db"
+        },
+        {
+          "name": "AUDIT_LOG_DIR",
+          "value": "/app/audit_logs"
+        },
+        {
+          "name": "DECISION_LEDGER_RETENTION_DAYS",
+          "value": "2555"
+        },
+        {
+          "name": "GEMINI_MODEL_NAME",
+          "value": "gemini-3.8-flash-high"
+        },
+        {
+          "name": "GEMINI_THINKING_BUDGET",
+          "value": "2048"
+        },
+        {
+          "name": "MAX_OUTPUT_TOKENS",
+          "value": "8192"
+        },
+        {
+          "name": "MAX_PAYLOAD_SIZE_BYTES",
+          "value": "10485760"
+        },
+        {
+          "name": "MAX_SESSION_TOKEN_BUDGET",
+          "value": "500000"
+        },
+        {
+          "name": "DAILY_API_COST_LIMIT_USD",
+          "value": "10.00"
+        },
+        {
+          "name": "AUDIT_LOG_MAX_FILE_MB",
+          "value": "50"
+        },
+        {
+          "name": "AUDIT_LOG_MAX_RETENTION_DAYS",
+          "value": "30"
+        },
+        {
+          "name": "AUDIT_LOG_MAX_SIZE_MB",
+          "value": "500"
+        },
+        {
+          "name": "WAL_CHECKPOINT_MAX_MB",
+          "value": "50"
+        },
+        {
+          "name": "PDF_WORKER_MAX_MEMORY_MB",
+          "value": "512"
+        },
+        {
+          "name": "PDF_MAX_CONCURRENT_WORKERS",
+          "value": "2"
+        },
+        {
+          "name": "PDF_PARSE_TIMEOUT_SEC",
+          "value": "30"
+        },
+        {
+          "name": "PDF_MAX_PAGES",
+          "value": "500"
+        },
+        {
+          "name": "PDF_MAX_EXTRACTED_CHARS",
+          "value": "2000000"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "MCP_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<ACCOUNT_ID>:secret:vendor-risk-auditor/mcp-api-key"
+        },
+        {
+          "name": "PLAN_SIGNING_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<ACCOUNT_ID>:secret:vendor-risk-auditor/plan-signing-secret"
+        },
+        {
+          "name": "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<ACCOUNT_ID>:secret:vendor-risk-auditor/webhook-secret"
+        },
+        {
+          "name": "GEMINI_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<ACCOUNT_ID>:secret:vendor-risk-auditor/gemini-api-key"
+        },
+        {
+          "name": "OPENROUTER_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<ACCOUNT_ID>:secret:vendor-risk-auditor/openrouter-api-key"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "python -c \"import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=3).status == 200 else 1)\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 15
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/vendor-risk-auditor",
+          "awslogs-region": "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}
