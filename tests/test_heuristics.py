@@ -157,3 +157,54 @@ def test_catalog_not_found_error(tmp_path: Path) -> None:
     good_file = tmp_path / "tprm_catalog.json"
     good_file.write_text(json.dumps({"version": "1.0.0"}), encoding="utf-8")
     assert load_tprm_catalog(good_file)["version"] == "1.0.0"
+
+
+def test_nfkc_normalization_and_catalog_fallback(tmp_path: Path) -> None:
+    """NFKC normalizes fullwidth crypto strings; missing catalog routes to Tertiary."""
+    packet = VendorSecurityPacket(
+        vendor_id="vendor-nfkc-01",
+        tenant_id="tenant-01",
+        data_classifications=("PII",),
+        encryption_at_rest="ＡＥＳ－２５６",
+        encryption_in_transit="ＴＬＳ １．３",
+        soc2_age_days=100,
+    )
+    catalog_path = Path("config/tprm_catalog.json")
+    plan_ok, fell_back_ok = HeuristicEngine().evaluate_with_catalog_fallback(
+        packet, catalog_path=catalog_path
+    )
+    assert fell_back_ok is False
+    assert plan_ok.action_type == "APPROVE_VENDOR_STANDARD"
+
+    plan_fb, fell_back_missing = HeuristicEngine().evaluate_with_catalog_fallback(
+        packet, catalog_path=tmp_path / "missing_catalog.json"
+    )
+    assert fell_back_missing is True
+    assert plan_fb.engine_source == "tertiary"
+    assert plan_fb.risk_score >= 3
+
+
+def test_unapproved_catalog_subprocessor_quarantined() -> None:
+    """Subprocessors absent from config/tprm_catalog.json allowlist force Risk >= 4."""
+    packet = VendorSecurityPacket(
+        vendor_id="vendor-subp-cat",
+        tenant_id="tenant-01",
+        subprocessors=(
+            SubprocessorRecord(
+                subprocessor_id="unknown-sub-99",
+                name="Unknown Sub",
+                approved=True,
+            ),
+        ),
+    )
+    plan = HeuristicEngine(catalog_path=Path("config/tprm_catalog.json")).evaluate(packet)
+    assert plan.risk_score >= 4
+    assert plan.action_type == "QUARANTINE_VENDOR_ONBOARDING"
+
+    # Whitespace-only CVE entries are normalized away cleanly
+    blank_cve_packet = VendorSecurityPacket(
+        vendor_id="vendor-blank-cve",
+        tenant_id="tenant-01",
+        critical_cves=("   ",),
+    )
+    assert HeuristicEngine().evaluate(blank_cve_packet).action_type == "APPROVE_VENDOR_STANDARD"

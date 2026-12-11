@@ -47,8 +47,13 @@ def load_tprm_catalog(catalog_path: Path) -> dict[str, Any]:
 class HeuristicEngine:
     """Offline deterministic TPRM rule engine (100% uptime tertiary path)."""
 
-    def __init__(self, signing_secret: str = "") -> None:
+    def __init__(
+        self,
+        signing_secret: str = "",
+        catalog_path: Path | None = None,
+    ) -> None:
         self._guardrails = GuardrailEngine(signing_secret=signing_secret)
+        self._catalog_path = catalog_path
 
     def evaluate(
         self,
@@ -56,13 +61,39 @@ class HeuristicEngine:
         *,
         base_risk_score: int = 1,
         dry_run: bool = False,
+        catalog_path: Path | None = None,
     ) -> AuditPlan:
         """Evaluate all deterministic TPRM rules and return a validated AuditPlan."""
+        resolved_catalog_path = catalog_path or self._catalog_path
+        catalog: dict[str, Any] = {}
+        if resolved_catalog_path is not None:
+            catalog = load_tprm_catalog(resolved_catalog_path)
+
+        max_soc2_age = int(catalog.get("max_soc2_age_days", 365))
+        max_bridge_days = int(catalog.get("max_bridge_letter_days", 90))
+        approved_subs = catalog.get("approved_subprocessors")
+        high_conc_subs = catalog.get("high_concentration_subprocessors")
+        cve_thresholds = catalog.get("critical_cve_thresholds", {})
+        restrict_count = int(cve_thresholds.get("restrict_count", 1))
+        revoke_count = int(cve_thresholds.get("revoke_count", 2))
+
         findings: list[RuleFinding] = [
             *evaluate_encryption_rules(packet),
-            *evaluate_soc2_rules(packet),
-            *evaluate_legal_rules(packet),
-            *evaluate_cve_rules(packet),
+            *evaluate_soc2_rules(
+                packet,
+                max_soc2_age_days=max_soc2_age,
+                max_bridge_letter_days=max_bridge_days,
+            ),
+            *evaluate_legal_rules(
+                packet,
+                approved_subprocessors=approved_subs,
+                high_concentration_subprocessors=high_conc_subs,
+            ),
+            *evaluate_cve_rules(
+                packet,
+                restrict_count=restrict_count,
+                revoke_count=revoke_count,
+            ),
         ]
 
         risk_score = compute_calibrated_risk_score(
@@ -96,3 +127,29 @@ class HeuristicEngine:
             engine_source="tertiary",
             dry_run=dry_run,
         )
+
+    def evaluate_with_catalog_fallback(
+        self,
+        packet: VendorSecurityPacket,
+        *,
+        catalog_path: Path,
+        base_risk_score: int = 1,
+        dry_run: bool = False,
+    ) -> tuple[AuditPlan, bool]:
+        """Evaluate using catalog; if CatalogNotFoundError occurs, route to Tertiary defaults."""
+        try:
+            plan = self.evaluate(
+                packet,
+                base_risk_score=base_risk_score,
+                dry_run=dry_run,
+                catalog_path=catalog_path,
+            )
+            return plan, False
+        except CatalogNotFoundError:
+            plan = self.evaluate(
+                packet,
+                base_risk_score=max(base_risk_score, 3),
+                dry_run=dry_run,
+                catalog_path=None,
+            )
+            return plan, True

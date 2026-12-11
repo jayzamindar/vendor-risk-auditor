@@ -93,6 +93,47 @@ def sign_plan_payload(plan: AuditPlan, signing_secret: str) -> AuditPlan:
     return plan.model_copy(update={"plan_digest": digest, "plan_signature": signature})
 
 
+def verify_plan_signature(
+    plan: AuditPlan,
+    signing_secret: str,
+    *,
+    current_time: datetime | None = None,
+    seen_plan_ids: set[str] | None = None,
+) -> tuple[bool, str | None]:
+    """Verify canonical JSON digest, HMAC-SHA256 signature, TTL, and anti-replay."""
+    if not signing_secret:
+        return False, "MISSING_SIGNING_SECRET"
+
+    now = current_time or datetime.now(UTC)
+    if now >= plan.expires_at:
+        return False, "PLAN_EXPIRED"
+
+    if seen_plan_ids is not None and plan.plan_id in seen_plan_ids:
+        return False, "PLAN_REPLAYED"
+
+    canonical = json.dumps(
+        plan.model_dump(mode="json", exclude={"plan_digest", "plan_signature"}),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    expected_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    expected_signature = hmac.new(
+        signing_secret.encode("utf-8"),
+        canonical.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not hmac.compare_digest(plan.plan_digest, expected_digest):
+        return False, "INVALID_DIGEST"
+    if not hmac.compare_digest(plan.plan_signature, expected_signature):
+        return False, "INVALID_SIGNATURE"
+
+    if seen_plan_ids is not None:
+        seen_plan_ids.add(plan.plan_id)
+    return True, None
+
+
 class GuardrailEngine:
     """Enforces ActionType allowlists, quarantine rules, and deterministic payload synthesis."""
 
@@ -111,6 +152,8 @@ class GuardrailEngine:
         mitigations: tuple[str, ...] = (),
         citations: tuple[CitationSpan, ...] = (),
         raw_text: str = "",
+        raw_execution_payload: dict[str, Any] | None = None,
+        canonical_chunk_texts: dict[str, str] | None = None,
         engine_source: str = "tertiary",
         ttl_seconds: int = MAX_PLAN_TTL_SECONDS,
         dry_run: bool = False,
@@ -146,7 +189,12 @@ class GuardrailEngine:
 
         if not quarantined and citations:
             for citation in citations:
-                if not validate_citation_span(citation):
+                chunk_text = (
+                    canonical_chunk_texts.get(citation.chunk_id)
+                    if canonical_chunk_texts is not None
+                    else None
+                )
+                if not validate_citation_span(citation, chunk_text):
                     quarantined = True
                     quarantine_reason = "UNGROUNDED_CITATION"
                     final_action = "QUARANTINE_VENDOR_ONBOARDING"
@@ -169,12 +217,15 @@ class GuardrailEngine:
             dlp_boundary = synthesize_dlp_boundary(safe_vendor, safe_tenant, final_action)
             rollback = synthesize_rollback_snapshot(safe_vendor, safe_tenant, final_action)
 
-        execution_payload: dict[str, Any] = {
-            "iam_policy": iam_policy,
-            "dlp_boundary": dlp_boundary,
-            "rollback": rollback.model_dump(mode="json") if rollback is not None else None,
-            "dry_run": dry_run,
-        }
+        # Unconditionally overwrite iam_policy, dlp_boundary, and rollback,
+        # discarding any LLM-hallucinated payload values.
+        execution_payload: dict[str, Any] = dict(raw_execution_payload or {})
+        execution_payload["iam_policy"] = iam_policy
+        execution_payload["dlp_boundary"] = dlp_boundary
+        execution_payload["rollback"] = (
+            rollback.model_dump(mode="json") if rollback is not None else None
+        )
+        execution_payload["dry_run"] = dry_run
 
         plan = AuditPlan(
             plan_id=resolved_plan_id,

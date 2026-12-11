@@ -5,18 +5,26 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
 import sqlite3
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from filelock import FileLock
 
-from vendor_risk_auditor.models.audit import LedgerEventType
-from vendor_risk_auditor.models.remediation import AuditPlan
+from vendor_risk_auditor.models.audit import (
+    HITLCheckpoint,
+    LedgerEventType,
+    PrincipalRecord,
+    PrincipalRole,
+)
+from vendor_risk_auditor.models.remediation import MAX_PLAN_TTL_SECONDS, AuditPlan
+from vendor_risk_auditor.models.telemetry import normalize_nfkc, validate_safe_identifier
 
 _GENESIS_HASH = "0" * 64
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 
 class AuditLedgerStore:
@@ -118,6 +126,47 @@ class AuditLedgerStore:
                             END
                             """
                         )
+                        if current_version < 2:
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS api_principals (
+                                    principal_id TEXT PRIMARY KEY,
+                                    tenant_id TEXT NOT NULL,
+                                    roles_json TEXT NOT NULL,
+                                    key_hash TEXT NOT NULL UNIQUE,
+                                    created_at_ms INTEGER NOT NULL,
+                                    revoked_at_ms INTEGER
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE INDEX IF NOT EXISTS idx_api_principals_tenant
+                                ON api_principals(tenant_id)
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS hitl_checkpoints (
+                                    checkpoint_id TEXT PRIMARY KEY,
+                                    plan_id TEXT NOT NULL,
+                                    tenant_id TEXT NOT NULL,
+                                    requester_id TEXT NOT NULL,
+                                    reviewer_id TEXT NOT NULL,
+                                    policy_version_hash TEXT NOT NULL,
+                                    approval_token_hash TEXT NOT NULL,
+                                    checkpoint_signature TEXT NOT NULL,
+                                    expires_at_ms INTEGER NOT NULL,
+                                    consumed_at_ms INTEGER
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                CREATE INDEX IF NOT EXISTS idx_hitl_checkpoints_plan
+                                ON hitl_checkpoints(plan_id, tenant_id)
+                                """
+                            )
                         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION};")
                         conn.execute("COMMIT;")
                     except Exception:
@@ -126,28 +175,86 @@ class AuditLedgerStore:
             finally:
                 conn.close()
 
-    def record_plan(
+    def _append_ledger_entry_tx(
         self,
-        plan: AuditPlan,
+        conn: sqlite3.Connection,
         *,
-        policy_version_hash: str = _GENESIS_HASH,
+        tenant_id: str,
+        principal_id: str,
+        event_type: LedgerEventType,
+        plan_id: str,
+        plan_digest: str,
+        policy_version_hash: str,
+        payload: dict[str, Any],
+        now_ms: int,
     ) -> None:
-        """Persist AuditPlan and append a hash-chained decision_ledger entry."""
-        event_type: LedgerEventType = "QUARANTINED" if plan.quarantined else "PLAN_CREATED"
-        now_ms = int(datetime.now(UTC).timestamp() * 1000)
-        plan_json = json.dumps(plan.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+        """Append a hash-chained and HMAC-sealed entry inside an active BEGIN IMMEDIATE tx."""
         ledger_payload = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        prev_row = conn.execute(
+            "SELECT entry_hash FROM decision_ledger ORDER BY seq DESC LIMIT 1"
+        ).fetchone()
+        prev_hash = str(prev_row["entry_hash"]) if prev_row else _GENESIS_HASH
+        canonical_entry = json.dumps(
             {
-                "action_type": plan.action_type,
-                "quarantined": plan.quarantined,
-                "quarantine_reason": plan.quarantine_reason,
-                "risk_score": plan.risk_score,
-                "vendor_id": plan.vendor_id,
+                "created_at_ms": now_ms,
+                "event_type": event_type,
+                "payload_json": ledger_payload,
+                "plan_digest": plan_digest,
+                "plan_id": plan_id,
+                "policy_version_hash": policy_version_hash,
+                "principal_id": principal_id,
+                "tenant_id": tenant_id,
             },
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,
         )
+        entry_hash = hashlib.sha256(f"{prev_hash}{canonical_entry}".encode()).hexdigest()
+        entry_hmac = hmac.new(
+            self._signing_secret.encode("utf-8"),
+            f"ledger-v1:{entry_hash}".encode(),
+            hashlib.sha256,
+        ).hexdigest()
+
+        conn.execute(
+            """
+            INSERT INTO decision_ledger (
+                tenant_id, principal_id, event_type, plan_id, plan_digest,
+                policy_version_hash, payload_json, prev_hash, entry_hash,
+                entry_hmac, created_at_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                tenant_id,
+                principal_id,
+                event_type,
+                plan_id,
+                plan_digest,
+                policy_version_hash,
+                ledger_payload,
+                prev_hash,
+                entry_hash,
+                entry_hmac,
+                now_ms,
+            ),
+        )
+
+    def record_plan_idempotent(
+        self,
+        plan: AuditPlan,
+        *,
+        policy_version_hash: str = _GENESIS_HASH,
+    ) -> tuple[dict[str, Any], bool]:
+        """Persist AuditPlan idempotently; returns (plan_dict, created)."""
+        event_type: LedgerEventType = "QUARANTINED" if plan.quarantined else "PLAN_CREATED"
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        plan_dict = plan.model_dump(mode="json")
+        plan_json = json.dumps(plan_dict, sort_keys=True, ensure_ascii=False)
 
         with self._write_lock():
             conn = self._connect()
@@ -155,12 +262,13 @@ class AuditLedgerStore:
                 conn.execute("BEGIN IMMEDIATE;")
                 try:
                     existing = conn.execute(
-                        "SELECT 1 FROM audit_plans WHERE plan_id = ?",
+                        "SELECT payload_json FROM audit_plans WHERE plan_id = ?",
                         (plan.plan_id,),
                     ).fetchone()
                     if existing is not None:
                         conn.execute("COMMIT;")
-                        return
+                        loaded = json.loads(str(existing["payload_json"]))
+                        return (loaded if isinstance(loaded, dict) else plan_dict), False
 
                     conn.execute(
                         """
@@ -186,56 +294,22 @@ class AuditLedgerStore:
                             plan.expires_at.isoformat(),
                         ),
                     )
-
-                    prev_row = conn.execute(
-                        "SELECT entry_hash FROM decision_ledger ORDER BY seq DESC LIMIT 1"
-                    ).fetchone()
-                    prev_hash = str(prev_row["entry_hash"]) if prev_row else _GENESIS_HASH
-                    canonical_entry = json.dumps(
-                        {
-                            "created_at_ms": now_ms,
-                            "event_type": event_type,
-                            "payload_json": ledger_payload,
-                            "plan_digest": plan.plan_digest,
-                            "plan_id": plan.plan_id,
-                            "policy_version_hash": policy_version_hash,
-                            "principal_id": plan.requester_id,
-                            "tenant_id": plan.tenant_id,
+                    self._append_ledger_entry_tx(
+                        conn,
+                        tenant_id=plan.tenant_id,
+                        principal_id=plan.requester_id,
+                        event_type=event_type,
+                        plan_id=plan.plan_id,
+                        plan_digest=plan.plan_digest,
+                        policy_version_hash=policy_version_hash,
+                        payload={
+                            "action_type": plan.action_type,
+                            "quarantined": plan.quarantined,
+                            "quarantine_reason": plan.quarantine_reason,
+                            "risk_score": plan.risk_score,
+                            "vendor_id": plan.vendor_id,
                         },
-                        sort_keys=True,
-                        separators=(",", ":"),
-                        ensure_ascii=False,
-                    )
-                    entry_hash = hashlib.sha256(
-                        f"{prev_hash}{canonical_entry}".encode()
-                    ).hexdigest()
-                    entry_hmac = hmac.new(
-                        self._signing_secret.encode("utf-8"),
-                        f"ledger-v1:{entry_hash}".encode(),
-                        hashlib.sha256,
-                    ).hexdigest()
-
-                    conn.execute(
-                        """
-                        INSERT INTO decision_ledger (
-                            tenant_id, principal_id, event_type, plan_id, plan_digest,
-                            policy_version_hash, payload_json, prev_hash, entry_hash,
-                            entry_hmac, created_at_ms
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            plan.tenant_id,
-                            plan.requester_id,
-                            event_type,
-                            plan.plan_id,
-                            plan.plan_digest,
-                            policy_version_hash,
-                            ledger_payload,
-                            prev_hash,
-                            entry_hash,
-                            entry_hmac,
-                            now_ms,
-                        ),
+                        now_ms=now_ms,
                     )
                     conn.execute("COMMIT;")
                 except Exception:
@@ -255,6 +329,349 @@ class AuditLedgerStore:
                 "recorded_at": datetime.now(UTC).isoformat(),
             }
         )
+        return plan_dict, True
+
+    def record_plan(
+        self,
+        plan: AuditPlan,
+        *,
+        policy_version_hash: str = _GENESIS_HASH,
+    ) -> None:
+        """Persist AuditPlan and append a hash-chained decision_ledger entry."""
+        self.record_plan_idempotent(plan, policy_version_hash=policy_version_hash)
+
+    def register_principal(
+        self,
+        *,
+        principal_id: str,
+        tenant_id: str,
+        roles: tuple[PrincipalRole, ...],
+        raw_key: str,
+    ) -> PrincipalRecord:
+        """Register an API principal with SHA-256 hashed X-Principal-Key."""
+        safe_principal = validate_safe_identifier(principal_id, "principal_id")
+        safe_tenant = validate_safe_identifier(tenant_id, "tenant_id")
+        key_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO api_principals (
+                            principal_id, tenant_id, roles_json, key_hash,
+                            created_at_ms, revoked_at_ms
+                        ) VALUES (?, ?, ?, ?, ?, NULL)
+                        """,
+                        (
+                            safe_principal,
+                            safe_tenant,
+                            json.dumps(list(roles)),
+                            key_hash,
+                            now_ms,
+                        ),
+                    )
+                    conn.execute("COMMIT;")
+                except Exception:
+                    conn.execute("ROLLBACK;")
+                    raise
+            finally:
+                conn.close()
+
+        return PrincipalRecord(
+            principal_id=safe_principal,
+            tenant_id=safe_tenant,
+            roles=roles,
+            key_hash=key_hash,
+            created_at_ms=now_ms,
+            revoked_at_ms=None,
+        )
+
+    def authenticate_principal(self, raw_key: str) -> PrincipalRecord | None:
+        """Lock-free MVCC lookup of an active principal by X-Principal-Key."""
+        if not raw_key:
+            return None
+        presented_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT principal_id, tenant_id, roles_json, key_hash,
+                       created_at_ms, revoked_at_ms
+                FROM api_principals
+                WHERE key_hash = ? AND revoked_at_ms IS NULL
+                """,
+                (presented_hash,),
+            ).fetchone()
+            if row is None:
+                return None
+            if not hmac.compare_digest(str(row["key_hash"]), presented_hash):
+                return None
+            roles_list = json.loads(str(row["roles_json"]))
+            return PrincipalRecord(
+                principal_id=str(row["principal_id"]),
+                tenant_id=str(row["tenant_id"]),
+                roles=tuple(roles_list),
+                key_hash=str(row["key_hash"]),
+                created_at_ms=int(row["created_at_ms"]),
+                revoked_at_ms=row["revoked_at_ms"],
+            )
+        finally:
+            conn.close()
+
+    def _sign_checkpoint(self, payload: dict[str, Any]) -> str:
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hmac.new(
+            self._signing_secret.encode("utf-8"),
+            canonical.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def create_hitl_checkpoint(
+        self,
+        *,
+        plan: AuditPlan,
+        reviewer_id: str,
+        policy_version_hash: str,
+        ttl_seconds: int = MAX_PLAN_TTL_SECONDS,
+    ) -> tuple[HITLCheckpoint, str]:
+        """Persist a signed HITL checkpoint for Tier 3+ pause and return raw approval token."""
+        safe_reviewer = validate_safe_identifier(reviewer_id, "reviewer_id")
+        if normalize_nfkc(safe_reviewer).casefold() == normalize_nfkc(plan.requester_id).casefold():
+            raise ValueError("Separation of Duties violation: reviewer_id == requester_id.")
+
+        bounded_ttl = max(1, min(ttl_seconds, MAX_PLAN_TTL_SECONDS))
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        expires_at_ms = now_ms + bounded_ttl * 1000
+        checkpoint_id = f"chk-{uuid.uuid4().hex[:16]}"
+        approval_token = secrets.token_urlsafe(32)
+        approval_token_hash = hashlib.sha256(approval_token.encode("utf-8")).hexdigest()
+
+        sign_body = {
+            "approval_token_hash": approval_token_hash,
+            "checkpoint_id": checkpoint_id,
+            "expires_at_ms": expires_at_ms,
+            "plan_id": plan.plan_id,
+            "policy_version_hash": policy_version_hash,
+            "requester_id": plan.requester_id,
+            "reviewer_id": safe_reviewer,
+            "tenant_id": plan.tenant_id,
+        }
+        checkpoint_signature = self._sign_checkpoint(sign_body)
+
+        checkpoint = HITLCheckpoint(
+            checkpoint_id=checkpoint_id,
+            plan_id=plan.plan_id,
+            tenant_id=plan.tenant_id,
+            requester_id=plan.requester_id,
+            reviewer_id=safe_reviewer,
+            policy_version_hash=policy_version_hash,
+            approval_token_hash=approval_token_hash,
+            checkpoint_signature=checkpoint_signature,
+            expires_at_ms=expires_at_ms,
+            consumed_at_ms=None,
+        )
+
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO hitl_checkpoints (
+                            checkpoint_id, plan_id, tenant_id, requester_id, reviewer_id,
+                            policy_version_hash, approval_token_hash, checkpoint_signature,
+                            expires_at_ms, consumed_at_ms
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                        """,
+                        (
+                            checkpoint.checkpoint_id,
+                            checkpoint.plan_id,
+                            checkpoint.tenant_id,
+                            checkpoint.requester_id,
+                            checkpoint.reviewer_id,
+                            checkpoint.policy_version_hash,
+                            checkpoint.approval_token_hash,
+                            checkpoint.checkpoint_signature,
+                            checkpoint.expires_at_ms,
+                        ),
+                    )
+                    self._append_ledger_entry_tx(
+                        conn,
+                        tenant_id=plan.tenant_id,
+                        principal_id=plan.requester_id,
+                        event_type="CHECKPOINT_PAUSED",
+                        plan_id=plan.plan_id,
+                        plan_digest=plan.plan_digest or _GENESIS_HASH,
+                        policy_version_hash=policy_version_hash,
+                        payload={
+                            "checkpoint_id": checkpoint.checkpoint_id,
+                            "reviewer_id": safe_reviewer,
+                        },
+                        now_ms=now_ms,
+                    )
+                    conn.execute("COMMIT;")
+                except Exception:
+                    conn.execute("ROLLBACK;")
+                    raise
+            finally:
+                conn.close()
+
+        return checkpoint, approval_token
+
+    def resume_hitl_checkpoint(
+        self,
+        *,
+        plan_id: str,
+        checkpoint_id: str,
+        tenant_id: str,
+        caller_reviewer_id: str,
+        approval_token: str,
+        current_policy_version_hash: str,
+        now_ms: int | None = None,
+    ) -> tuple[bool, str]:
+        """Atomically verify SoD, policy hash, HMAC, and consume HITL checkpoint via CAS."""
+        reviewer_norm = normalize_nfkc(caller_reviewer_id)
+        if not reviewer_norm:
+            return False, "INVALID_REVIEWER"
+        presented_token_hash = hashlib.sha256(approval_token.encode("utf-8")).hexdigest()
+        effective_now_ms = (
+            now_ms if now_ms is not None else int(datetime.now(UTC).timestamp() * 1000)
+        )
+
+        with self._write_lock():
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    row = conn.execute(
+                        """
+                        SELECT checkpoint_id, plan_id, tenant_id, requester_id, reviewer_id,
+                               policy_version_hash, approval_token_hash, checkpoint_signature,
+                               expires_at_ms, consumed_at_ms
+                        FROM hitl_checkpoints
+                        WHERE checkpoint_id = ? AND plan_id = ? AND tenant_id = ?
+                        """,
+                        (checkpoint_id, plan_id, tenant_id),
+                    ).fetchone()
+                    if row is None:
+                        conn.execute("COMMIT;")
+                        return False, "NOT_FOUND"
+
+                    plan_row = conn.execute(
+                        "SELECT plan_digest FROM audit_plans WHERE plan_id = ? AND tenant_id = ?",
+                        (plan_id, tenant_id),
+                    ).fetchone()
+                    plan_digest = str(plan_row["plan_digest"]) if plan_row else _GENESIS_HASH
+
+                    expected_sig = self._sign_checkpoint(
+                        {
+                            "approval_token_hash": str(row["approval_token_hash"]),
+                            "checkpoint_id": str(row["checkpoint_id"]),
+                            "expires_at_ms": int(row["expires_at_ms"]),
+                            "plan_id": str(row["plan_id"]),
+                            "policy_version_hash": str(row["policy_version_hash"]),
+                            "requester_id": str(row["requester_id"]),
+                            "reviewer_id": str(row["reviewer_id"]),
+                            "tenant_id": str(row["tenant_id"]),
+                        }
+                    )
+                    if not hmac.compare_digest(str(row["checkpoint_signature"]), expected_sig):
+                        conn.execute("COMMIT;")
+                        return False, "INVALID_CHECKPOINT_SIGNATURE"
+
+                    requester_norm = normalize_nfkc(str(row["requester_id"]))
+                    stored_reviewer_norm = normalize_nfkc(str(row["reviewer_id"]))
+                    if (
+                        reviewer_norm.casefold() == requester_norm.casefold()
+                        or reviewer_norm.casefold() != stored_reviewer_norm.casefold()
+                    ):
+                        conn.execute("COMMIT;")
+                        return False, "SOD_OR_PRINCIPAL_MISMATCH"
+
+                    if not hmac.compare_digest(
+                        str(row["approval_token_hash"]), presented_token_hash
+                    ):
+                        conn.execute("COMMIT;")
+                        return False, "INVALID_APPROVAL_TOKEN"
+
+                    if str(row["policy_version_hash"]) != current_policy_version_hash:
+                        self._append_ledger_entry_tx(
+                            conn,
+                            tenant_id=tenant_id,
+                            principal_id=reviewer_norm,
+                            event_type="POLICY_INVALIDATED",
+                            plan_id=plan_id,
+                            plan_digest=plan_digest,
+                            policy_version_hash=current_policy_version_hash,
+                            payload={"checkpoint_id": checkpoint_id},
+                            now_ms=effective_now_ms,
+                        )
+                        conn.execute("COMMIT;")
+                        return False, "POLICY_INVALIDATED"
+
+                    cursor = conn.execute(
+                        """
+                        UPDATE hitl_checkpoints
+                        SET consumed_at_ms = ?
+                        WHERE plan_id = ?
+                          AND checkpoint_id = ?
+                          AND tenant_id = ?
+                          AND approval_token_hash = ?
+                          AND consumed_at_ms IS NULL
+                          AND ? < expires_at_ms
+                        """,
+                        (
+                            effective_now_ms,
+                            plan_id,
+                            checkpoint_id,
+                            tenant_id,
+                            presented_token_hash,
+                            effective_now_ms,
+                        ),
+                    )
+                    if cursor.rowcount != 1:
+                        failure_event: LedgerEventType = (
+                            "EXPIRED"
+                            if effective_now_ms >= int(row["expires_at_ms"])
+                            else "CAS_CONFLICT"
+                        )
+                        self._append_ledger_entry_tx(
+                            conn,
+                            tenant_id=tenant_id,
+                            principal_id=reviewer_norm,
+                            event_type=failure_event,
+                            plan_id=plan_id,
+                            plan_digest=plan_digest,
+                            policy_version_hash=current_policy_version_hash,
+                            payload={"checkpoint_id": checkpoint_id},
+                            now_ms=effective_now_ms,
+                        )
+                        conn.execute("COMMIT;")
+                        return False, failure_event
+
+                    self._append_ledger_entry_tx(
+                        conn,
+                        tenant_id=tenant_id,
+                        principal_id=reviewer_norm,
+                        event_type="APPROVED",
+                        plan_id=plan_id,
+                        plan_digest=plan_digest,
+                        policy_version_hash=current_policy_version_hash,
+                        payload={"checkpoint_id": checkpoint_id},
+                        now_ms=effective_now_ms,
+                    )
+                    conn.execute("COMMIT;")
+                    return True, "APPROVED"
+                except Exception:
+                    conn.execute("ROLLBACK;")
+                    raise
+            finally:
+                conn.close()
 
     def _append_daily_jsonl(self, record: dict[str, Any]) -> None:
         date_str = datetime.now(UTC).strftime("%Y-%m-%d")

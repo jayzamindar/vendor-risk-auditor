@@ -31,11 +31,12 @@
 - `__init__.py` - Backward-compatibility shim exports (`Config`, `Settings`, `GuardrailEngine`, `HeuristicEngine`, `AuditLedgerStore`, `create_app`, `main`).
 - `config.py` - `Settings` / `Config` (`pydantic-settings`), 27 env keys, fail-closed production secret/auth checks.
 - `models/` - `telemetry.py` (`ActionType`, `VendorSecurityPacket`, `CitationSpan`), `remediation.py` (`AuditPlan` <=300s UTC TTL, `RollbackSnapshot`), `audit.py` (`DecisionLedgerEntry`, `HITLCheckpoint`, `PrincipalRecord`).
-- `guardrails/` - `risk_scorer.py`, `quarantine.py` (`GuardrailEngine`, HMAC-SHA256 signing, prompt-injection & negation-aware citation checks), `iam_policy.py` (zero-wildcard `^[a-zA-Z0-9_-]{3,64}$`), `rollback.py`.
-- `heuristics/` - `encryption_rules.py`, `soc2_rules.py`, `legal_rules.py`, `cve_rules.py`, `engine.py` (`HeuristicEngine`, `CatalogNotFoundError`).
+- `guardrails/` - `risk_scorer.py`, `quarantine.py` (`GuardrailEngine`, HMAC-SHA256 signing & `verify_plan_signature`, prompt-injection & negation-aware citation checks), `iam_policy.py` (zero-wildcard `^[a-zA-Z0-9_-]{3,64}$`), `rollback.py`.
+- `heuristics/` - `encryption_rules.py`, `soc2_rules.py`, `legal_rules.py`, `cve_rules.py`, `engine.py` (`HeuristicEngine`, `CatalogNotFoundError`, `config/tprm_catalog.json`).
+- `ingestion/` - `pdf_worker.py` (isolated `multiprocessing` `spawn` `pypdf` worker with `512MB` / `2` workers / `30s` / `500` pages / `2M` chars & active-content rejection, `ADV-006`).
 - `reasoner/` - `client.py` (`GeminiReasonerClient`), `openrouter.py` (`OpenRouterFallbackClient`, `strip_think_and_fences`), `schema.py` (`clean_gemini_schema`), `resilience.py` (`CostCircuitBreaker`, `check_ram_watchdog`, `execute_with_backoff`), `prompt_compiler.py` (secret redaction, bounded reads, batch compaction & `<untrusted_telemetry_data>`), `skills.py` (`SkillManifest`, `load_skill_manifest`), `rag.py` (`HybridRagRetriever`, `sanitize_fts5_query`, `verify_grounded_citations`), `semantic_cache.py` (`SemanticCacheStore`, `compute_policy_version_hash`).
-- `ledger/` - `store.py` (`AuditLedgerStore` SQLite WAL + per-op `FileLock` writes + MVCC reads + UTF-8 JSONL).
-- `mcp/` - `server_stdio.py` (10MB raw-byte JSON-RPC 2.0), `server_sse.py` (FastAPI + 10MB body guard + timing-safe auth + `SensitiveQueryParamFilter`).
+- `ledger/` - `store.py` (`AuditLedgerStore` SQLite WAL + `api_principals` + `hitl_checkpoints` CAS + idempotent `record_plan_idempotent` + per-op `FileLock` writes + MVCC reads + UTF-8 JSONL).
+- `mcp/` - `server_stdio.py` (10MB raw-byte JSON-RPC 2.0), `server_sse.py` (FastAPI + `POST /v1/plans/{plan_id}/resume` + 10MB body guard + timing-safe auth + `SensitiveQueryParamFilter`).
 - `cli.py` - Click CLI (`vendor-risk-auditor audit [--dry-run]`, `serve --transport stdio|sse`).
 
 ## Portable Agent Skills & Prompt Modules (`skills/`, `prompts/modules/`)

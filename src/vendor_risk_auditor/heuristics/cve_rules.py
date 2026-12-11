@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 from vendor_risk_auditor.heuristics.encryption_rules import RuleFinding
-from vendor_risk_auditor.models.telemetry import VendorSecurityPacket
+from vendor_risk_auditor.models.telemetry import VendorSecurityPacket, normalize_nfkc
 
 
-def evaluate_cve_rules(packet: VendorSecurityPacket) -> list[RuleFinding]:
+def evaluate_cve_rules(
+    packet: VendorSecurityPacket,
+    *,
+    restrict_count: int = 1,
+    revoke_count: int = 2,
+) -> list[RuleFinding]:
     """Evaluate unpatched critical CVEs against TPRM risk thresholds."""
-    if not packet.critical_cves:
+    normalized_cves = list(
+        dict.fromkeys(
+            normalize_nfkc(cve).upper() for cve in packet.critical_cves if normalize_nfkc(cve)
+        )
+    )
+    if not normalized_cves:
         return []
 
-    cve_list = ", ".join(packet.critical_cves[:5])
-    if len(packet.critical_cves) >= 2:
+    cve_list = ", ".join(normalized_cves[:5])
+    if len(normalized_cves) >= revoke_count:
         return [
             RuleFinding(
                 rule_id="CVE-002",
@@ -23,12 +33,14 @@ def evaluate_cve_rules(packet: VendorSecurityPacket) -> list[RuleFinding]:
             )
         ]
 
-    return [
-        RuleFinding(
-            rule_id="CVE-001",
-            risk_floor=3,
-            recommended_action="RESTRICT_VENDOR_DATA_SCOPE",
-            reason=f"Unpatched critical CVE detected: {cve_list}.",
-            mitigation="Restrict vendor data scope until critical CVE patch is verified.",
-        )
-    ]
+    if len(normalized_cves) >= restrict_count:
+        return [
+            RuleFinding(
+                rule_id="CVE-001",
+                risk_floor=3,
+                recommended_action="RESTRICT_VENDOR_DATA_SCOPE",
+                reason=f"Unpatched critical CVE detected: {cve_list}.",
+                mitigation="Restrict vendor data scope until critical CVE patch is verified.",
+            )
+        ]
+    return []

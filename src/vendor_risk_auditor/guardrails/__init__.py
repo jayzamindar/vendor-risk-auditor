@@ -9,6 +9,7 @@ from vendor_risk_auditor.guardrails.quarantine import (
     detect_prompt_injection,
     sign_plan_payload,
     validate_citation_span,
+    verify_plan_signature,
 )
 from vendor_risk_auditor.guardrails.risk_scorer import compute_calibrated_risk_score
 from vendor_risk_auditor.guardrails.rollback import (
@@ -26,4 +27,5 @@ __all__ = [
     "synthesize_iam_policy",
     "synthesize_rollback_snapshot",
     "validate_citation_span",
+    "verify_plan_signature",
 ]

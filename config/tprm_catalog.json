@@ -1,0 +1,29 @@
+{
+  "version": "1.0.0",
+  "min_encryption_at_rest": ["AES-256", "AES256"],
+  "min_encryption_in_transit": ["TLS 1.2", "TLS 1.3", "TLS1.2", "TLS1.3"],
+  "max_soc2_age_days": 365,
+  "max_bridge_letter_days": 90,
+  "approved_subprocessors": [
+    "aws-us-east",
+    "aws-us-west",
+    "gcp-us-central",
+    "azure-eastus",
+    "snowflake-prod"
+  ],
+  "high_concentration_subprocessors": [
+    "legacy-single-region-host"
+  ],
+  "critical_cve_thresholds": {
+    "restrict_count": 1,
+    "revoke_count": 2
+  },
+  "base_risk_by_classification": {
+    "PUBLIC": 1,
+    "INTERNAL": 1,
+    "CONFIDENTIAL": 2,
+    "PII": 2,
+    "PCI": 3,
+    "PHI": 3
+  }
+}

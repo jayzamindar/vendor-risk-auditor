@@ -454,3 +454,296 @@ def test_citation_span_with_canonical_chunk() -> None:
         span_text="AES-256 encryption",
     )
     assert validate_citation_span(neg_span, canonical_chunk_text=negated_chunk) is False
+
+
+def test_guardrail_overwrites_llm_payload_and_verifies_hmac() -> None:
+    """GuardrailEngine unconditionally overwrites IAM/DLP/rollback and verifies HMAC."""
+    from vendor_risk_auditor.guardrails import verify_plan_signature
+
+    engine = GuardrailEngine(signing_secret="super-secret-key")
+    hallucinated = {
+        "iam_policy": {"Statement": [{"Action": "*", "Resource": "*"}]},
+        "dlp_boundary": {"allowed_classifications": ["*"]},
+        "rollback": "rm -rf /",
+    }
+    plan = engine.build_validated_plan(
+        vendor_id="vendor-01",
+        tenant_id="tenant-01",
+        requester_id="req-user-01",
+        action_type="RESTRICT_VENDOR_DATA_SCOPE",
+        risk_score=3,
+        rationale="CVE restriction required.",
+        mitigations=("Restrict scope",),
+        raw_execution_payload=hallucinated,
+    )
+    assert plan.execution_payload["iam_policy"] != hallucinated["iam_policy"]
+    assert "*" not in json.dumps(plan.execution_payload["iam_policy"])
+    assert "*" not in json.dumps(plan.execution_payload["dlp_boundary"])
+    assert isinstance(plan.execution_payload["rollback"], dict)
+
+    seen: set[str] = set()
+    ok, reason = verify_plan_signature(plan, "super-secret-key", seen_plan_ids=seen)
+    assert ok is True
+    assert reason is None
+
+    # Replay is rejected
+    ok_replay, reason_replay = verify_plan_signature(plan, "super-secret-key", seen_plan_ids=seen)
+    assert ok_replay is False
+    assert reason_replay == "PLAN_REPLAYED"
+
+    # Expired plan is rejected
+    ok_exp, reason_exp = verify_plan_signature(
+        plan, "super-secret-key", current_time=plan.expires_at
+    )
+    assert ok_exp is False
+    assert reason_exp == "PLAN_EXPIRED"
+
+    # Tampered digest/signature or missing secret is rejected
+    ok_empty_sec, reason_empty_sec = verify_plan_signature(plan, "")
+    assert ok_empty_sec is False
+    assert reason_empty_sec == "MISSING_SIGNING_SECRET"
+
+    tampered_sig = plan.model_copy(update={"plan_signature": "0" * 64})
+    ok_bad_sig, reason_bad_sig = verify_plan_signature(tampered_sig, "super-secret-key")
+    assert ok_bad_sig is False
+    assert reason_bad_sig == "INVALID_SIGNATURE"
+
+    tampered = plan.model_copy(update={"risk_score": 1})
+    ok_tamper, reason_tamper = verify_plan_signature(tampered, "super-secret-key")
+    assert ok_tamper is False
+    assert reason_tamper in ("INVALID_DIGEST", "INVALID_SIGNATURE")
+
+
+def test_ledger_idempotency_deduplication(tmp_path: Path) -> None:
+    """Duplicate plan_id returns existing plan without duplicating ledger rows."""
+    store = AuditLedgerStore(
+        db_path=tmp_path / "idem.db",
+        audit_log_dir=tmp_path / "logs",
+        signing_secret="idem-secret",
+    )
+    plan = GuardrailEngine(signing_secret="idem-secret").build_validated_plan(
+        vendor_id="vendor-01",
+        tenant_id="tenant-01",
+        requester_id="req-01",
+        action_type="APPROVE_VENDOR_STANDARD",
+        risk_score=1,
+        rationale="Clean.",
+        plan_id="plan-idem-0001",
+    )
+    _, created_first = store.record_plan_idempotent(plan)
+    _, created_second = store.record_plan_idempotent(plan)
+    assert created_first is True
+    assert created_second is False
+    assert store.count_plans("tenant-01") == 1
+
+
+async def test_hitl_checkpoint_resume_endpoint_and_sod(tmp_path: Path) -> None:
+    """POST /v1/plans/{plan_id}/resume enforces SoD, roles, policy hash, and CAS."""
+    from vendor_risk_auditor.reasoner.semantic_cache import compute_policy_version_hash
+
+    catalog_path = tmp_path / "tprm_catalog.json"
+    catalog_path.write_text(json.dumps({"version": "1.0.0"}), encoding="utf-8")
+    policy_hash = compute_policy_version_hash(catalog_path)
+
+    cfg = Config(
+        environment="development",
+        require_auth=True,
+        mcp_api_key="mcp-key-123",
+        plan_signing_secret="plan-secret-123",
+        db_path=tmp_path / "hitl.db",
+        audit_log_dir=tmp_path / "hitl_logs",
+        catalog_path=catalog_path,
+    )
+    store = AuditLedgerStore(
+        db_path=cfg.db_path,
+        audit_log_dir=cfg.audit_log_dir,
+        signing_secret=cfg.plan_signing_secret,
+    )
+    store.register_principal(
+        principal_id="requester-01",
+        tenant_id="tenant-01",
+        roles=("requester",),
+        raw_key="req-key-01",
+    )
+    store.register_principal(
+        principal_id="reviewer-01",
+        tenant_id="tenant-01",
+        roles=("reviewer",),
+        raw_key="rev-key-01",
+    )
+    store.register_principal(
+        principal_id="other-tenant-rev",
+        tenant_id="tenant-02",
+        roles=("reviewer",),
+        raw_key="rev-key-02",
+    )
+
+    plan = GuardrailEngine(signing_secret=cfg.plan_signing_secret).build_validated_plan(
+        vendor_id="vendor-01",
+        tenant_id="tenant-01",
+        requester_id="requester-01",
+        action_type="RESTRICT_VENDOR_DATA_SCOPE",
+        risk_score=3,
+        rationale="Needs HITL approval.",
+        mitigations=("Restrict data scope",),
+        plan_id="plan-hitl-0001",
+    )
+    store.record_plan(plan, policy_version_hash=policy_hash)
+    checkpoint, token = store.create_hitl_checkpoint(
+        plan=plan,
+        reviewer_id="reviewer-01",
+        policy_version_hash=policy_hash,
+    )
+
+    app = create_app(cfg, ledger_store=store)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        # Requester lacks reviewer role -> 403
+        r_req = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "req-key-01"},
+        )
+        assert r_req.status_code == 403
+
+        # Cross-tenant reviewer -> 404 (no existence oracle)
+        r_cross = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "rev-key-02"},
+        )
+        assert r_cross.status_code == 404
+
+        # Valid reviewer -> 200 APPROVED
+        r_ok = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "rev-key-01"},
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["status"] == "APPROVED"
+
+        # Double-resume CAS conflict -> 409
+        r_cas = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "rev-key-01"},
+        )
+        assert r_cas.status_code == 409
+
+        # Missing or invalid X-Principal-Key -> 401
+        r_no_pk = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123"},
+        )
+        assert r_no_pk.status_code == 401
+
+        r_bad_pk = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "unknown-key"},
+        )
+        assert r_bad_pk.status_code == 401
+
+        # Mismatching tenant_id or reviewer_id in body -> 403
+        r_mismatch_tenant = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={
+                "checkpoint_id": checkpoint.checkpoint_id,
+                "approval_token": token,
+                "tenant_id": "tenant-99",
+            },
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "rev-key-01"},
+        )
+        assert r_mismatch_tenant.status_code == 403
+
+        r_mismatch_rev = await client.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={
+                "checkpoint_id": checkpoint.checkpoint_id,
+                "approval_token": token,
+                "reviewer_id": "other-reviewer",
+            },
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "rev-key-01"},
+        )
+        assert r_mismatch_rev.status_code == 403
+
+    # Direct ledger SoD, invalid token, policy invalidation, and expiry checks
+    chk2, tok2 = store.create_hitl_checkpoint(
+        plan=plan, reviewer_id="reviewer-01", policy_version_hash=policy_hash
+    )
+    ok_bad_tok, reason_bad_tok = store.resume_hitl_checkpoint(
+        plan_id=plan.plan_id,
+        checkpoint_id=chk2.checkpoint_id,
+        tenant_id="tenant-01",
+        caller_reviewer_id="reviewer-01",
+        approval_token="wrong-token-value",
+        current_policy_version_hash=policy_hash,
+    )
+    assert ok_bad_tok is False
+    assert reason_bad_tok == "INVALID_APPROVAL_TOKEN"
+
+    ok_sod, reason_sod = store.resume_hitl_checkpoint(
+        plan_id=plan.plan_id,
+        checkpoint_id=chk2.checkpoint_id,
+        tenant_id="tenant-01",
+        caller_reviewer_id="requester-01",
+        approval_token=tok2,
+        current_policy_version_hash=policy_hash,
+    )
+    assert ok_sod is False
+    assert reason_sod == "SOD_OR_PRINCIPAL_MISMATCH"
+
+    ok_pol, reason_pol = store.resume_hitl_checkpoint(
+        plan_id=plan.plan_id,
+        checkpoint_id=chk2.checkpoint_id,
+        tenant_id="tenant-01",
+        caller_reviewer_id="reviewer-01",
+        approval_token=tok2,
+        current_policy_version_hash="f" * 64,
+    )
+    assert ok_pol is False
+    assert reason_pol == "POLICY_INVALIDATED"
+
+    ok_exp, reason_exp = store.resume_hitl_checkpoint(
+        plan_id=plan.plan_id,
+        checkpoint_id=chk2.checkpoint_id,
+        tenant_id="tenant-01",
+        caller_reviewer_id="reviewer-01",
+        approval_token=tok2,
+        current_policy_version_hash=policy_hash,
+        now_ms=chk2.expires_at_ms + 1000,
+    )
+    assert ok_exp is False
+    assert reason_exp == "EXPIRED"
+
+    # Self-approval checkpoint creation must raise ValueError (SoD)
+    with pytest.raises(ValueError, match="Separation of Duties"):
+        store.create_hitl_checkpoint(
+            plan=plan, reviewer_id="requester-01", policy_version_hash=policy_hash
+        )
+
+    # Non-existent checkpoint returns NOT_FOUND
+    ok_nf, reason_nf = store.resume_hitl_checkpoint(
+        plan_id=plan.plan_id,
+        checkpoint_id="chk-does-not-exist",
+        tenant_id="tenant-01",
+        caller_reviewer_id="reviewer-01",
+        approval_token=tok2,
+        current_policy_version_hash=policy_hash,
+    )
+    assert ok_nf is False
+    assert reason_nf == "NOT_FOUND"
+
+    # Exercise default _get_store() path when ledger_store=None
+    app_default = create_app(cfg)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_default), base_url="http://testserver"
+    ) as client_def:
+        r_def = await client_def.post(
+            f"/v1/plans/{plan.plan_id}/resume",
+            json={"checkpoint_id": checkpoint.checkpoint_id, "approval_token": token},
+            headers={"X-API-Key": "mcp-key-123", "X-Principal-Key": "rev-key-01"},
+        )
+        assert r_def.status_code == 409

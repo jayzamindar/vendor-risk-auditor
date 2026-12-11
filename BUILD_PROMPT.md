@@ -131,3 +131,23 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-4): ...`); and emit the Phase 5 5-Part Handoff Prompt.
 ```
+
+---
+
+## Phase 4: Deterministic TPRM Heuristics & Guardrail Expansion
+
+### Completed Summary
+- Completed Tasks `4.1–4.11` (`Enterprise_Blueprint.md` lines 111–130): created `config/tprm_catalog.json`, enforced NFKC normalization across TPRM heuristic rules (`encryption_rules`, `soc2_rules`, `legal_rules`, `cve_rules`, `evaluate_with_catalog_fallback` on `CatalogNotFoundError`), unconditional overwriting of `execution_payload["iam_policy"]` / `["dlp_boundary"]` / `["rollback"]` in `GuardrailEngine`, `verify_plan_signature()` (`hmac.compare_digest` + `current_time < expires_at` + replay check), `record_plan_idempotent()`, `api_principals` + `hitl_checkpoints` CAS `UPDATE` + `POST /v1/plans/{plan_id}/resume` (`SoD`, `reviewer` role, `policy_version_hash` invalidation), and isolated `multiprocessing` `spawn` `pypdf` worker (`ADV-006`).
+- Expanded `tests/test_heuristics.py`, `tests/test_schemas.py`, and authored `tests/test_pdf_isolation.py`: `ruff check`, `ruff format --check`, `mypy src/` (`34` source files, `0` issues), and `pytest` (`49 passed`, `0 warnings`, `90.07%` coverage) all passed.
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.10` Phase 4 `[Est. chars//4]`; `$0.56` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `4.1–4.11`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 5 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 5: Dual-Transport Model Context Protocol (MCP) Expansion)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 5 (Tasks `5.1–5.11`; `Enterprise_Blueprint.md` lines 133–156) for `Vendor Risk Auditor` (`vendor-risk-auditor`): expand `stdio` (UTF-8 raw-byte buffering, 10MB `-32600` cap, `BrokenPipeError`/`EOFError`, `sys.stderr` logging) and `SSE` (`/v1/` + root aliases, `/sse` streaming, dual-layer 10MB body guard, `asyncio.to_thread()` offloading, `SIGTERM`/`SIGINT` graceful drainage + `PRAGMA wal_checkpoint(TRUNCATE);`, `SensitiveQueryParamFilter`), register MCP tools (`audit_vendor_packet`, `generate_remediation_plan`, `get_tprm_audit_summary`), prompts (`vendor_risk_audit_runbook`, `remediation_rollback_procedure`), resources (`vendor://audit/ledger`, `vendor://policies/risk-matrix`, `vendor://config/tprm-catalog`, `vendor://runbooks/vendor-audit`), `initialize` (`protocolVersion: "2024-11-05"`), optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks` with SSRF + cycle guards), and principal-derived tenancy (`ADV-007`) across `tests/test_mcp.py`.
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.4, §4, lines 138–235), `Enterprise_Blueprint.md` (lines 133–156), and `docs/TRD.md` (§1–§2).
+3. **Explicit Domain & Security Constraints:** Enforce `hmac.compare_digest()` on `MCP_API_KEY` (`Bearer` / `X-API-Key` / `?apiKey=`) and `X-Principal-Key` (`api_principals` SHA-256 hash); derive `tenant_id`, `requester_id`, and `reviewer_id` exclusively from the authenticated principal (HTTP 403 / `-32003` on mismatch, HTTP 404 / `-32602` on cross-tenant lookup); enforce pre-ranking `tenant_id` filtering in `FTS5` and `numpy`; redact `apiKey=` in `uvicorn.access`; and ensure `stdio` never writes non-JSON to `sys.stdout`.
+4. **TDD & Verification Gate:** Author `tests/test_mcp.py` covering `stdio` multibyte UTF-8 + 10MB `-32600` + `initialize` negotiation, `SSE` `/v1/` routes + 10MB streaming guard + auth + `SensitiveQueryParamFilter`, MCP tools/prompts/resources, and `ADV-007` cross-tenant/spoofed/revoked/role checks, then run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-5): ...`); and emit the Phase 6 5-Part Handoff Prompt.
+```
