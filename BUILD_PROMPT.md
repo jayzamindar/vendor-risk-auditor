@@ -66,3 +66,25 @@
 4. **TDD & Verification Gate:** Verify `pip install -e ".[dev]"`, `git check-ignore -v .env`, lockfile generation, and `ruff` / `mypy` / `pytest` config syntax (if `src/` has only `__init__.py`, do not fail on missing modules).
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-1): ...`); and emit the Phase 2 5-Part Handoff Prompt.
 ```
+
+
+---
+
+## Phase 1: Foundation, Packaging & Environment Security
+
+### Completed Summary
+- Completed Tasks `1.1–1.6` (`Enterprise_Blueprint.md` lines 64–73): created `pyproject.toml` (Python `>=3.13`, `>=` dependency floors including `filelock>=4.2.1` and `pypdf>=6.21.4`, `pytest-timeout` `15s` thread, `asyncio_mode="auto"`, `asyncio_default_fixture_loop_scope="function"`, `ruff`, `mypy` strict, and `vendor-risk-auditor` CLI script) and `.env.example` (all 27 Phase 1.2 env keys with `cp`/`Copy-Item` setup instructions).
+- Verified `.env` is ignored via `git check-ignore -v .env` (`.gitignore:14:.env`), confirmed zero stray scaffolding, verified `GEMINI.md` `[PROJECT_CONFIGURATION]`, installed `pip install -e ".[dev]"`, and generated deterministic `uv.lock` (`41` packages).
+- Verified `ruff check src/ tests/`, `ruff format --check src/ tests/`, `mypy src/`, `pytest --collect-only`, and `uv lock --check` all pass with `0` warnings.
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.02` Phase 1 `[Est. chars//4]`; `$0.20` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `1.1–1.6`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 2 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 2: Modular Core Architecture & Contract Isolation)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 2 (Tasks `2.1–2.3`; `Enterprise_Blueprint.md` lines 76–90) for `Vendor Risk Auditor` (`vendor-risk-auditor`): decompose `src/vendor_risk_auditor/` into `config.py`, `models/`, `guardrails/`, `heuristics/`, `reasoner/`, `ledger/`, `mcp/`, and `cli.py` with backward-compatibility shims and baseline unit tests.
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.1–§3.2, lines 110–180), `Enterprise_Blueprint.md` (lines 76–90), and `docs/TRD.md` (§1–§6).
+3. **Explicit Domain & Security Constraints:** Use Pydantic v2 (`ConfigDict(extra="forbid", frozen=True)`), strict `ActionType` Enum (`APPROVE_VENDOR_STANDARD`, `APPROVE_WITH_DPA_ADDENDUM`, `REQUEST_SOC2_EVIDENCE`, `RESTRICT_VENDOR_DATA_SCOPE`, `QUARANTINE_VENDOR_ONBOARDING`, `REVOKE_VENDOR_ACCESS`), `datetime.now(timezone.utc)` (zero `datetime.utcnow()`), explicit `encoding="utf-8"` on all file/subprocess I/O, `^[a-zA-Z0-9_-]{3,64}$` IAM/DLP boundary allowlist with zero `"*"` wildcards, `<= 300s` TTL on `issued_at`/`expires_at` + unique `plan_id` nonce, and fail-closed `Config` validation in production (`REQUIRE_AUTH=true`, non-empty secrets).
+4. **TDD & Verification Gate:** Author baseline contract & module import tests in `tests/test_schemas.py` and `tests/test_heuristics.py`, and run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-2): ...`); and emit the Phase 3 5-Part Handoff Prompt.
+```

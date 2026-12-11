@@ -19,6 +19,7 @@
 - `QUICKSTART_INSTRUCTIONS.md` - 1-command onboarding runbook & Daily Operator Trigger Matrix.
 - `INTERVIEW.md` - Live screen-share interview playbook (90s hook, plain-English table, 3 role pivots, 8 Q&As).
 - `bootstrap.ps1` & `bootstrap.sh` - Cross-platform 1-command `.venv`, pre-commit, `init_project.py` (`--retrofit`), and VS Code wrappers.
+- `pyproject.toml`, `.env.example`, `uv.lock` - PEP 517/621 packaging, 27 env keys, and deterministic lockfile (41 packages).
 - `.pre-commit-config.yaml` - Local pre-commit hooks (`ruff`, `mypy`, secret-hygiene, UTF-8 checks).
 - `evals/golden_cases.json` - 11-case domain-adaptable deterministic evaluation dataset (`EVAL-001`–`EVAL-011`) & `ScriptedAnswerLLM` trajectory evals.
 - `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`.
