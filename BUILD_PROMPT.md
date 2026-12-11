@@ -276,3 +276,24 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`docs(phase-11): ...`); and emit the Phase 12 5-Part Handoff Prompt.
 ```
+
+
+---
+
+## Phase 11: Dedicated Post-Deployment Monitoring & Observability
+
+### Completed Summary
+- Completed Tasks `11.1–11.5` (`Enterprise_Blueprint.md` lines 237–266): authored [`docs/MONITORING_AND_OBSERVABILITY.md`](docs/MONITORING_AND_OBSERVABILITY.md) grounded in `observability.py`, `ledger/metrics.py`, `mcp/server_sse.py`, and `config.py`, covering infrastructure & container health (`>80%`/`>95%` CPU, `2048MB` ceiling / `1750MB` OOM watch, `vendor_ledger.db-wal > 50MB`, `audit_logs/ > 500MB` or `> 30d`, `/v1/health` & `/v1/ready` probes), API & MCP transport telemetry (`<500ms`/`<3500ms`, `<0.1%` error budget, HTTP `413`, HTTP `401` spikes, `active_sse_streams`, `/v1/plans/{plan_id}/resume` CAS metrics), AI & model governance (`MAX_OUTPUT_TOKENS=8192`, `GEMINI_THINKING_BUDGET=2048`, `responseSchema > 0.5%`, fallback `> 2.0%`, `UNGROUNDED_CITATION`, FTS5, SoD `403`, semantic cache), and security & audit integrity (HMAC-SHA256 failures, `PROMPT_INJECTION_DETECTED`, CloudWatch/OTLP/Slack/PagerDuty routing, `DECISION_LEDGER_RETENTION_DAYS=2555`).
+- Verified `missing_links: []`, `placeholders: []`, `ruff check`, `ruff format --check` (`50` files), `mypy src/` (`39` source files, `0` issues), and `pytest` (`95 passed`, `90.54%` coverage >= `90%` gate).
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.05` Phase 11 `[Est. chars//4]`; `$1.12` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `11.1–11.5`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 12 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 12: Cross-Model Adversarial Audit & Wrinkle Elimination)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 12 (Tasks `12.1–12.5`; `Enterprise_Blueprint.md` lines 269–286) for `Vendor Risk Auditor` (`vendor-risk-auditor`): run the structured post-build adversarial audit & wrinkle elimination workflow across heuristic thresholds, SQLite WAL / SSE concurrency, fallback cascades, compliance/bridge/subprocessor traps, and documentation drift; convert any confirmed findings into permanent `pytest` regression tests; execute final cross-document synchronization across `README.md` (`1a–1f` Mermaid diagrams + Traffic-Light semantic colors `GREEN=#1b5e20`, `YELLOW=#b26a00`, `RED=#c62828`, `QUARANTINE=#4a0007`), `CHEATSHEET.md`, `PROJECT_MAP.md`, `AUDIT_REMEDIATION_LOG.md` (finalizing Section 3 *Initial Estimate vs. Final Cumulative Tokens & USD Cost*), `Blueprint_Production_Readiness_Report.md`, `docs/*.md`, `modular_prompt.md`, and `BUILD_PROMPT.md`; and tag `v1.0.0`.
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§1, §3, lines 30–215), `Enterprise_Blueprint.md` (lines 269–286), `README.md`, and `CHEATSHEET.md`.
+3. **Explicit Domain & Security Constraints:** Enforce Zero-Hallucination & Import-Verified Inventory Mandate (zero ghost dependencies, zero `"TBD"`/`"Planned"` placeholders, zero broken relative links), `encoding="utf-8"`, `DECISION_LEDGER_RETENTION_DAYS=2555`, and zero test tampering or self-mocking.
+4. **TDD & Verification Gate:** Verify all Markdown links, sequential `0., 1., 2...` Mermaid numbering, `python init_project.py --check-template` (if applicable), and run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes (`12.1–12.5`), and `BUILD_PROMPT.md`, commit a clean git state (`release(phase-12): ...`), and tag `v1.0.0`.
+```
