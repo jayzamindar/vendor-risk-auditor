@@ -14,14 +14,15 @@
 
 ### Completed Summary
 - Initialized `vendor-risk-auditor` from Enterprise AI Agent Blueprint `v1.6.5`.
-- Pending Phase -1 Gap Analysis, `docs/Business_Brief_Questions.md` (`A / B / C` checkboxes), Model Stack & Pricing Confirmation, Tech Stack Trade-Offs, FinOps Budget Table, and `APPROVED` Domain Contract Adaptation.
+- Completed Phase -1 (`Task 0.0`) on `2026-12-11`: `docs/Business_Brief_Questions.md` (`v1.1`, Q1–Q8 Option B defaults) approved by stakeholder (`CR-000`), and `[DOMAIN REFERENCE: FINOPS]` blocks replaced with `[DOMAIN: VENDOR RISK & TPRM]` across `GEMINI.md` and `Enterprise_Blueprint.md`.
+- Updated `AUDIT_REMEDIATION_LOG.md` Sections 2 & 3 (`$0.04` actual Phase -1 `[Est. chars//4]`).
 
-### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase -1 Session)
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 0 Session)
 ```markdown
-### Fresh-Session Handoff Prompt (Phase -1 Bootstrap)
-1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase -1 (Task `0.0`; `Enterprise_Blueprint.md` lines 35–40) for `Vendor Risk Auditor` (`vendor-risk-auditor`).
-2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `docs/BUSINESS_BRIEF.md`, and `GEMINI.md` Phase -1 rules.
-3. **Explicit Domain & Security Constraints:** Enforce Blank-Brief Guardrail, plain-English `A / B / C` checkboxes in `docs/Business_Brief_Questions.md`, explicit `encoding="utf-8"`, and HALT for `"APPROVED"` before modifying `[DOMAIN REFERENCE]` sections.
-4. **TDD & Verification Gate:** Verify `docs/Business_Brief_Questions.md` and `AUDIT_REMEDIATION_LOG.md` Section 3 budget table are populated before `"APPROVED"` adaptation.
-5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor), append the completed Phase -1 summary and Phase 0 5-part handoff prompt to `BUILD_PROMPT.md` and emit it in chat upon completion.
+### Fresh-Session Handoff Prompt (Phase 0: Requirements, Architecture & Navigation Hub)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 0 (Tasks `0.1–0.9`; `Enterprise_Blueprint.md` lines 36–60) for `Vendor Risk Auditor` (`vendor-risk-auditor`).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `docs/BUSINESS_BRIEF.md`, `docs/Business_Brief_Questions.md`, and `Enterprise_Blueprint.md` (lines 32–61).
+3. **Explicit Domain & Security Constraints:** Enforce the approved TPRM `ActionType` Enum (`APPROVE_VENDOR_STANDARD`, `APPROVE_WITH_DPA_ADDENDUM`, `REQUEST_SOC2_EVIDENCE`, `RESTRICT_VENDOR_DATA_SCOPE`, `QUARANTINE_VENDOR_ONBOARDING`, `REVOKE_VENDOR_ACCESS`), Q1–Q8 rules (`pypdf` text extraction, PII/secret redaction, `config/tprm_catalog.json`, `tenant_id` isolation, negation-aware `len >= 12` citations, `<= 90d` SOC2 bridge letters, HITL principal binding + `policy_version_hash` invalidation), explicit `encoding="utf-8"`, and zero ghost dependencies (`README.md` / `CHEATSHEET.md`).
+4. **TDD & Verification Gate:** Verify all Markdown relative hyperlinks, sequential `0., 1., 2...` Mermaid diagrams across `README.md` (`1a–1f` preserved) and `docs/ARCHITECTURE.md`, and zero `"TBD"` / `"Planned"` placeholders.
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor), update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, and `BUILD_PROMPT.md`, commit clean git state, and emit the Phase 1 5-Part Handoff Prompt upon completion.
 ```
