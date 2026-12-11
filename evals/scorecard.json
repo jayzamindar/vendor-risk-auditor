@@ -1,0 +1,33 @@
+{
+  "version": "1.6.5",
+  "total_cases": 11,
+  "engines": [
+    {
+      "engine": "primary",
+      "cases_total": 11,
+      "cases_passed": 11,
+      "pass_rate": 1.0,
+      "trajectory_accuracy": 1.0,
+      "p95_latency_ms": 0.442,
+      "token_cost_usd": 0.0132
+    },
+    {
+      "engine": "secondary",
+      "cases_total": 11,
+      "cases_passed": 11,
+      "pass_rate": 1.0,
+      "trajectory_accuracy": 1.0,
+      "p95_latency_ms": 0.276,
+      "token_cost_usd": 0.0044
+    },
+    {
+      "engine": "tertiary",
+      "cases_total": 11,
+      "cases_passed": 11,
+      "pass_rate": 1.0,
+      "trajectory_accuracy": 1.0,
+      "p95_latency_ms": 0.086,
+      "token_cost_usd": 0.0
+    }
+  ]
+}

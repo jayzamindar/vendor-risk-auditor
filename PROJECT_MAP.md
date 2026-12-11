@@ -21,8 +21,9 @@
 - `bootstrap.ps1` & `bootstrap.sh` - Cross-platform 1-command `.venv`, pre-commit, `init_project.py` (`--retrofit`), and VS Code wrappers.
 - `pyproject.toml`, `.env.example`, `uv.lock` - PEP 517/621 packaging, 27 env keys, and deterministic lockfile (41 packages).
 - `.pre-commit-config.yaml` - Local pre-commit hooks (`ruff`, `mypy`, secret-hygiene, UTF-8 checks).
-- `evals/golden_cases.json` - 11-case domain-adaptable deterministic evaluation dataset (`EVAL-001`–`EVAL-011`) & `ScriptedAnswerLLM` trajectory evals.
-- `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`.
+- `evals/` - `golden_cases.json` (`EVAL-001`–`EVAL-011`), `runner.py` (`ScriptedAnswerLLM` & parallel engine grid), `scorecard.json`, `scorecard.md`.
+- `.github/workflows/ci.yml`, `Dockerfile`, `docker-compose.yml`, `.dockerignore` - Multi-version CI, CIS-hardened non-root container (`10001:10001`), and Compose stack.
+- `docs/` - `BUSINESS_BRIEF.md`, `Business_Brief_Questions.md` (`v1.2`), `PRD.md`, `TRD.md`, `URD.md`, `ARCHITECTURE.md`, `MANUAL_TESTING_GUIDE.md`.
 - `Blueprint_Repo_Baseline_AuditReport.md` - Phase 0.1 10-dimension pre-code baseline scorecard.
 - `Forensics.md` - On-demand read-only audit report generated only during `AUDIT ONLY` runs.
 - `init_project.py` - Zero-dependency bootstrapper (`--retrofit`, `--brief-file`, `--domain-brief`, `--scaffold-dirs`, `--git-init`).
@@ -55,3 +56,5 @@
 - `test_ledger.py` - SQLite WAL MVCC read-bypass, `user_version=3` migrations, `decision_ledger` trigger/tamper fail-closed blocking (`LEDGER_INTEGRITY_VIOLATION`), concurrent CAS `CAS_CONFLICT`, expiry-sweep `EXPIRED`, JSONL 50MB/30d pruning & daily chain-head anchoring, `MemoryService` tenant isolation/TTL, and OpenTelemetry `.shutdown()`.
 - `test_phase9_hardening.py` - Cryptographic HMAC, anti-replay, Unicode normalization.
 - `test_pdf_isolation.py` - PDF bomb, page/char limits, encrypted/active-content rejection, worker timeout (`ADV-006`).
+- `test_phase7_coverage.py` - FTS5 sanitization, RRF NFKC citations, HITL CAS + `/v1/plans/{id}/resume`, semantic cache isolation, resilience, and CLI.
+- `test_golden_evals.py` - Deterministic `EVAL-001`–`EVAL-011` trajectory & Primary/Secondary/Tertiary scorecard gate.

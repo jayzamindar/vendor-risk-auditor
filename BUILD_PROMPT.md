@@ -192,3 +192,24 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-7): ...`); and emit the Phase 8 5-Part Handoff Prompt.
 ```
+
+
+---
+
+## Phase 7: Verification Suite & Enterprise CI/CD Hardening
+
+### Completed Summary
+- Completed Tasks `7.1–7.7` (`Enterprise_Blueprint.md` lines 172–182): authored `tests/test_phase7_coverage.py` (FTS5 sanitization, RRF NFKC citations, atomic HITL CAS + `/v1/plans/{id}/resume`, semantic cache isolation & LRU eviction, `CostCircuitBreaker`, CLI), `.github/workflows/ci.yml` (Python 3.13 blocking + 3.14 non-blocking, `uv lock --check`, `ruff`, `mypy`, `pytest >= 90%`, `pip-audit`, PEP 639 license audit, scoped secret scan), CIS-hardened non-root `Dockerfile` (`10001:10001`, `281MB` image) + `docker-compose.yml` + `.dockerignore`, `docs/MANUAL_TESTING_GUIDE.md` (Windows PowerShell + POSIX Bash + CI-safe synthetic secrets), and `evals/runner.py` + `tests/test_golden_evals.py` (`EVAL-001`–`EVAL-011` `ScriptedAnswerLLM` trajectory + Primary/Secondary/Tertiary scorecard).
+- Verified `ruff check`, `ruff format --check`, `mypy src/` (`39` source files, `0` issues), `pytest` (`73 passed`, `90.81%` coverage), `docker build` + live `/health` HTTP 200 probe under CIS hardening flags, and `EVAL-001`–`EVAL-011` (`100%` pass/trajectory across all 3 engines).
+- Updated `AUDIT_REMEDIATION_LOG.md` (`$0.11` Phase 7 `[Est. chars//4]`; `$0.88` cumulative excl. `v1.2` Red-Team), `PROJECT_MAP.md`, and `Enterprise_Blueprint.md` (`[x]` on `7.1–7.7`).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 8 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 8: Turnkey Standard Enterprise Cloud Production Deployment)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 8 (Tasks `8.1–8.4`; `Enterprise_Blueprint.md` lines 185–196) for `Vendor Risk Auditor` (`vendor-risk-auditor`): author `deploy/vendor-risk-auditor-deploy.sh`, `docker-compose.prod.yml`, multi-cloud deployment manifests (`deploy/aws-ecs-task-definition.json`, `deploy/azure-container-app.yaml`, `deploy/gcp-cloud-run.yaml`), serverless container blueprint, ephemeral ledger persistence guide, and turnkey Docker Compose + script verification.
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§3.10, lines 186–191), `Enterprise_Blueprint.md` (lines 185–196), and `docker-compose.yml`.
+3. **Explicit Domain & Security Constraints:** Enforce CIS Docker hardening (`user: "10001:10001"`, `read_only: true`, `cap_drop: ["ALL"]`, `security_opt: ["no-new-privileges:true"]`, `tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]`) and `2048MB` memory limit (`mem_limit: 2048m`) across Compose and all 3 cloud manifests (`/v1/health` probe, secret-store references, zero hardcoded secrets); keep `DECISION_LEDGER_RETENTION_DAYS=2555` and `encoding="utf-8"`.
+4. **TDD & Verification Gate:** Validate Compose config (`docker compose -f docker-compose.prod.yml config`), JSON/YAML syntax of `deploy/` manifests, `deploy/vendor-risk-auditor-deploy.sh` syntax, and run:
+   `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-8): ...`); and emit the Phase 9 5-Part Handoff Prompt.
+```

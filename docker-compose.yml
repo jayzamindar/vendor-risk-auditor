@@ -1,0 +1,44 @@
+services:
+  vendor-risk-auditor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: vendor-risk-auditor:latest
+    container_name: vendor-risk-auditor
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    ports:
+      - "8080:8080"
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-false}
+      MCP_API_KEY: ${MCP_API_KEY:-local-demo-key}
+      PLAN_SIGNING_SECRET: ${PLAN_SIGNING_SECRET:-local-demo-secret-32-chars-minimum-0000} # pragma: allowlist secret
+      VENDOR_RISK_AUDITOR_WEBHOOK_SECRET: ${VENDOR_RISK_AUDITOR_WEBHOOK_SECRET:-local-demo-secret-32-chars-minimum-0000} # pragma: allowlist secret
+      DB_PATH: /app/data/vendor_ledger.db
+      AUDIT_LOG_DIR: /app/audit_logs
+      DECISION_LEDGER_RETENTION_DAYS: "2555"
+      PORT: "8080"
+    volumes:
+      - ./data:/app/data
+      - ./audit_logs:/app/audit_logs
+    mem_limit: 2048m
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
