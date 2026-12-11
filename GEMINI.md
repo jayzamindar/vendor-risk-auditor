@@ -10,23 +10,23 @@
 # ------------------------------------------------------------------------------
 # [PROJECT_CONFIGURATION]
 # ------------------------------------------------------------------------------
-# Project Identifier:        {{PROJECT_ID}}
-# Target Package Name:       {{PACKAGE_NAME}}
-# Root Package Path:         src/{{PACKAGE_NAME}}
-# CLI Console Entrypoint:    {{PROJECT_ID}}
+# Project Identifier:        vendor-risk-auditor
+# Target Package Name:       vendor_risk_auditor
+# Root Package Path:         src/vendor_risk_auditor
+# CLI Console Entrypoint:    vendor-risk-auditor
 # Primary LLM Engine:        Loaded from GEMINI_MODEL_NAME (default: gemini-3.8-flash-high, thinkingConfig.thinkingBudget=2048)
 # Secondary Fallback Model:  openrouter/qwen-2.5-coder-32b-instruct
 # Tertiary Engine:           Deterministic SRE Heuristics (100% offline uptime)
-# MCP Protocol URI Prefix:   {{MCP_URI_PREFIX}}://
+# MCP Protocol URI Prefix:   vendor://
 # Runtime Environment:       Python 3.13+ (Container: python:3.13-slim)
 # HTTP API Gateway:          FastAPI + Starlette SSE (Uvicorn non-blocking)
 # Default Service Port:      8080
-# Max Memory Ceiling:        {{MAX_MEMORY_MB}}MB ({{DEPLOY_TARGET_LABEL}})
+# Max Memory Ceiling:        2048MB (Standard Enterprise Cloud (AWS / Azure / Kubernetes))
 # Max Payload Size Ceiling:  10MB (10485760 bytes; HTTP 413 on breach)
-# Max Output Token Cap:      {{MAX_OUTPUT_TOKENS}} tokens (per request ceiling)
-# Audit Ledger Location:     data/{{DB_PREFIX}}_ledger.db (SQLite WAL mode)
+# Max Output Token Cap:      8192 tokens (per request ceiling)
+# Audit Ledger Location:     data/vendor_ledger.db (SQLite WAL mode)
 # JSONL Ledger Log Dir:      audit_logs/
-# Webhook / Callback Secret: {{ENV_PREFIX}}_WEBHOOK_SECRET
+# Webhook / Callback Secret: VENDOR_RISK_AUDITOR_WEBHOOK_SECRET
 # Payload Signing Secret:    PLAN_SIGNING_SECRET
 # MCP Server API Key:        MCP_API_KEY
 # ------------------------------------------------------------------------------
@@ -46,17 +46,17 @@
 >    - **Versioned Stakeholder Handout (`docs/Business_Brief_Questions.md`):** Auto-generate `docs/Business_Brief_Questions.md` during Phase -1 containing: (1) a **Document Version & Stakeholder Revision History** table (`v1.0`, `v1.1`, `v1.2`... tracking every back-and-forth business revision without overwriting history), (2) all plain-English questions with `[ ]` / `[x]` `Option A / B / C` checkboxes and stakeholder override notes, and (3) a formal **`CR-000` Stakeholder Sign-Off & Scope Approval Table**.
 >    - **Checkbox-Driven Execution & Pre-Filled `"APPROVED"` Block:** Whenever the user/stakeholder edits `[x]` checkboxes in `docs/Business_Brief_Questions.md` and replies `"APPROVED"` (or `"Read docs/Business_Brief_Questions.md and proceed"`), the AI agent MUST parse the selected `[x]` options and stakeholder notes as the authoritative domain rules for Phase 0–12.
 > 2. **Active Coding & Runtime Model Recommendation, Selection & Pricing Confirmation:** After analyzing the Business Brief, the Architect MUST: (a) **proactively recommend** the top 2–3 **Build-Time Coding Models** (e.g., Claude 3.7/4 Sonnet, Gemini 3.8 Flash High / Hydrogen, DeepSeek V3/R1, Qwen 2.5 Coder 32B, GPT-4o) AND the optimal **Runtime Production Model Stack** (Primary + Secondary Fallback + Tertiary Offline Heuristics) tailored to the brief's latency SLA, reasoning complexity, compliance/data-residency rules, and token budget—explaining *why* each was recommended; and (b) confirm the user's chosen model(s) and per-1M input/output token pricing rates (explicitly labeling rates as `[User-Confirmed Rate]` or `[Estimated Planning Rate]`—never fabricating unverified prices) before generating the Phase -1..12 FinOps budget table.
-> 3. **Tech Stack & Trade-Off Matrix with Devil's Advocate Pushback:** Compare at least 2–3 concrete options (e.g., `PostgreSQL + pgvector` vs. `Pinecone` vs. `FAISS/Chroma`; `MCP dual-transport + LangGraph` vs. `Direct Typed SDK`; `SQLite WAL` vs. `Managed Postgres`), and **explicitly push back** if a requested tool is over-engineered, violates the `{{MAX_MEMORY_MB}}MB` RAM ceiling, or introduces unnecessary cost or latency.
+> 3. **Tech Stack & Trade-Off Matrix with Devil's Advocate Pushback:** Compare at least 2–3 concrete options (e.g., `PostgreSQL + pgvector` vs. `Pinecone` vs. `FAISS/Chroma`; `MCP dual-transport + LangGraph` vs. `Direct Typed SDK`; `SQLite WAL` vs. `Managed Postgres`), and **explicitly push back** if a requested tool is over-engineered, violates the `2048MB` RAM ceiling, or introduces unnecessary cost or latency.
 > 4. **Upfront Build Token & Cost Budget Table:** Before writing code, generate a phase-by-phase estimation table (`Phase -1` through `Phase 12`) in `AUDIT_REMEDIATION_LOG.md` under **Section 3: Build Token & Cost FinOps Ledger** with columns:
 >    `| Phase | Active Model | Est. Input Tokens | Est. Output Tokens | Actual/Measured Tokens | Rate ($/1M In / Out) | Est. Cost (USD) | Actual Cost (USD) | Source (Measured vs. Est.) |`
-> 5. **Proposed Domain Contract Preview, Pre-Filled `"APPROVED"` Block & HALT:** Present the exact proposed `ActionType` Literal Enum, deterministic rules, execution payload templates, and MCP URI prefix (`{{MCP_URI_PREFIX}}://`), include a ready-to-copy-paste `"APPROVED"` block at the bottom of the Phase -1 output (referencing `docs/Business_Brief_Questions.md`), then **HALT** and ask the user to reply `"APPROVED"` (or `"Read docs/Business_Brief_Questions.md and proceed"`, or request adjustments) before executing automatic domain adaptation across `[PROJECT_CONFIGURATION]` and `[DOMAIN REFERENCE]` sections.
+> 5. **Proposed Domain Contract Preview, Pre-Filled `"APPROVED"` Block & HALT:** Present the exact proposed `ActionType` Literal Enum, deterministic rules, execution payload templates, and MCP URI prefix (`vendor://`), include a ready-to-copy-paste `"APPROVED"` block at the bottom of the Phase -1 output (referencing `docs/Business_Brief_Questions.md`), then **HALT** and ask the user to reply `"APPROVED"` (or `"Read docs/Business_Brief_Questions.md and proceed"`, or request adjustments) before executing automatic domain adaptation across `[PROJECT_CONFIGURATION]` and `[DOMAIN REFERENCE]` sections.
 >    - **Domain-Neutral Replacement Rule:** Once the user replies `"APPROVED"` in Phase -1, the agent **MUST** replace every `[DOMAIN REFERENCE: FINOPS]` / `[DOMAIN REFERENCE: CLOUD FINOPS]` block (specifically `GEMINI.md` Sections 3.1, 3.2, and 3.8, and `Enterprise_Blueprint.md` Phases 2 and 4) with the approved domain's `ActionType` Enum, deterministic Python templates, and safety floors—leaving **zero** residual AWS EC2/S3/RDS/EBS/EIP references unless the project itself is a cloud infrastructure tool.
 
 ### v1.4.0 Operational Modes (Pre-Build Refiner, Read-Only Audit & Mid-Build Change Control)
 In addition to Phase -1 and standard phase execution, agents must enforce these three operational modes whenever triggered:
 
 1. **Human-to-Architect Prompt Refiner (`Refine Prompt: <plain English idea>`):**
-   - When triggered before Phase -1, translate casual plain-English ideas using `modular_prompt.md` Section 1 into a structured Principal Architect prompt and a ready-to-save `docs/BUSINESS_BRIEF.md` draft (covering proposed `ActionType` Literal Enum, 1–5 risk tiers, deterministic safety floors, PII redaction rules, and `{{MCP_URI_PREFIX}}://` URI scheme).
+   - When triggered before Phase -1, translate casual plain-English ideas using `modular_prompt.md` Section 1 into a structured Principal Architect prompt and a ready-to-save `docs/BUSINESS_BRIEF.md` draft (covering proposed `ActionType` Literal Enum, 1–5 risk tiers, deterministic safety floors, PII redaction rules, and `vendor://` URI scheme).
 2. **On-Demand Read-Only Forensic Audit (`Run Read-Only Forensic Audit` / `AUDIT ONLY` Mode):**
    - Strictly forbids modifying `src/`, `tests/`, `pyproject.toml`, or governance configs (`GEMINI.md`, `Enterprise_Blueprint.md`, `PROJECT_MAP.md`).
    - Executes the 5-pillar inspection: (1) `git`/`ruff`/`mypy`/`pytest` baseline, (2) doc-to-code assertion check, (3) `pyproject.toml` vs. `src/` ghost-dependency audit, (4) N-tier HITL & Traffic-Light semantic color-harmony check (`GREEN=#1b5e20`, `YELLOW=#b26a00`, `RED=#c62828`, `QUARANTINE=#4a0007`), and (5) security/concurrency loophole scan.
@@ -95,15 +95,15 @@ You are acting as a **Principal AI Systems Architect, Lead SRE, and Staff Securi
 - **Runtime:** CPython 3.13+ managed via `uv` or virtualenv (`.venv`) and containerized via `python:3.13-slim` Docker image.
   - **Deterministic Lockfile Rule:** Whenever CI enforces supply-chain lockfile verification, Phase 1 must generate and commit `uv.lock` or `requirements.lock` alongside editable installation to guarantee reproducible builds.
   - **Windows Sandbox Loopback (`WinError 10013`) Note:** Windows sandboxed runners and environments must allow `127.0.0.1` loopback socket binding for Python `asyncio` event-loop initialization and local server probes.
-- **AI Orchestration Policy:** {{ORCHESTRATION_POLICY}} Supports multi-agent orchestration (LangGraph, CrewAI, AutoGen), RAG pipelines (LangChain, LlamaIndex, pgvector, FAISS, Chroma), Model Context Protocol (MCP) servers, or direct typed SDKs. All data exchanges must strictly adhere to Pydantic v2 data contracts.
+- **AI Orchestration Policy:** Optimized for Retrieval-Augmented Generation (RAG) and Model Context Protocol (MCP) servers using LangChain, LangGraph, LlamaIndex, CrewAI, AutoGen, or direct SDKs with vector stores (pgvector, FAISS, Chroma). Enforces bounded chunk ingestion (< 4,000 tokens/batch), citation/grounding verification, Pydantic v2 data contracts (extra='forbid', frozen=True), and deterministic GuardrailEngine tool execution. Supports multi-agent orchestration (LangGraph, CrewAI, AutoGen), RAG pipelines (LangChain, LlamaIndex, pgvector, FAISS, Chroma), Model Context Protocol (MCP) servers, or direct typed SDKs. All data exchanges must strictly adhere to Pydantic v2 data contracts.
 - **Validation & Data Contracts:** `pydantic` v2 (`ConfigDict(extra="forbid", frozen=True)` for all data contracts, schemas, and inter-agent messages).
-- **Primary AI Reasoning Engine:** Google Gemini (primary model ID dynamically loaded from `GEMINI_MODEL_NAME`, default `gemini-3.8-flash-high`, never hardcoded in client logic) configured with dynamic `thinkingConfig.thinkingBudget` (default: 2048) and native constrained decoding via `generationConfig.responseSchema`. Capped at a maximum output token ceiling of **{{MAX_OUTPUT_TOKENS}} tokens** per request (`maxOutputTokens={{MAX_OUTPUT_TOKENS}}`).
-- **RAM Protection Guardrail:** If active context graphs and reasoning buffers risk breaching the {{MAX_MEMORY_MB}}MB RAM ceiling, the engine must proactively drop the active reasoning round and fall back to Secondary or Tertiary engines.
+- **Primary AI Reasoning Engine:** Google Gemini (primary model ID dynamically loaded from `GEMINI_MODEL_NAME`, default `gemini-3.8-flash-high`, never hardcoded in client logic) configured with dynamic `thinkingConfig.thinkingBudget` (default: 2048) and native constrained decoding via `generationConfig.responseSchema`. Capped at a maximum output token ceiling of **8192 tokens** per request (`maxOutputTokens=8192`).
+- **RAM Protection Guardrail:** If active context graphs and reasoning buffers risk breaching the 2048MB RAM ceiling, the engine must proactively drop the active reasoning round and fall back to Secondary or Tertiary engines.
 - **API Gateway & Transports:** `fastapi` + `uvicorn` (async non-blocking endpoints, line-delimited `stdio` JSON-RPC 2.0, and authenticated Server-Sent Events `/sse`). Enforces a strict **10MB incoming body-size ceiling** returning HTTP 413 Payload Too Large / JSON-RPC error on breach.
 - **Persistence & Mutex Locking:** SQLite in WAL mode (`PRAGMA journal_mode=WAL;`) with cross-platform write-only file locking (`filelock.FileLock`) preserving MVCC for concurrent non-blocking reads.
 - **Observability:** OpenTelemetry API/SDK (`opentelemetry-api`, `opentelemetry-sdk`) with structured JSON logging and access-log secret filters.
 - **Code Quality:** `ruff` (linting and formatting, including `ruff format --check`), `mypy` (strict static typing), `pytest` + `pytest-asyncio` + `pytest-cov` ($\ge 90\%$ coverage gate) with mandatory **`pytest-timeout`** (`timeout = 15`, `timeout_method = "thread"`) and `asyncio_mode = "auto"` + `asyncio_default_fixture_loop_scope = "function"` configured in `pyproject.toml` from Phase 1.1 so `pytest` runs with `0 warnings` and no async generator, SQLite lock, or background daemon thread can ever hang CI/CD indefinitely.
-- **`.env` Local API Key & Secret Placement Standard:** `.env.example` serves as the committed template with grouped placeholders (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MCP_API_KEY`, `PLAN_SIGNING_SECRET`, `{{ENV_PREFIX}}_WEBHOOK_SECRET`), while `.env` (strictly ignored by `.gitignore`) is the designated local file where developers place their real API keys and secrets. Never commit `.env` or hardcode real credentials in source files.
+- **`.env` Local API Key & Secret Placement Standard:** `.env.example` serves as the committed template with grouped placeholders (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MCP_API_KEY`, `PLAN_SIGNING_SECRET`, `VENDOR_RISK_AUDITOR_WEBHOOK_SECRET`), while `.env` (strictly ignored by `.gitignore`) is the designated local file where developers place their real API keys and secrets. Never commit `.env` or hardcode real credentials in source files.
 
 ---
 
@@ -130,24 +130,24 @@ All remediation plans and webhook payloads must be cryptographically sealed befo
   `json.dumps(plan.model_dump(mode="json", exclude={"plan_digest", "plan_signature"}), sort_keys=True, separators=(',', ':'), ensure_ascii=False)`
 - **Serialization Prohibition:** Generic, non-sorted, or non-deterministic serialization methods (such as default `json.dumps()` without fixed separators, or unconstrained Pydantic serialization) are strictly forbidden to prevent cryptographic signature mismatch.
 - **Constant-Time Verification:** Verification of inbound signatures must exclusively utilize constant-time comparison via `hmac.compare_digest()` to prevent side-channel timing attacks.
-- **Fail-Closed Secret Enforcement:** If `ENVIRONMENT=production` and `PLAN_SIGNING_SECRET` or `{{ENV_PREFIX}}_WEBHOOK_SECRET` is unconfigured, empty, or set to a default value, the application must immediately fail closed with a `RuntimeError` during startup.
+- **Fail-Closed Secret Enforcement:** If `ENVIRONMENT=production` and `PLAN_SIGNING_SECRET` or `VENDOR_RISK_AUDITOR_WEBHOOK_SECRET` is unconfigured, empty, or set to a default value, the application must immediately fail closed with a `RuntimeError` during startup.
 - **Request Idempotency & Deduplication Invariant:** Every remediation request and state mutation must accept and validate a unique monotonic `plan_id` / `idempotency_key`. The ledger and guardrail execution layers must check for duplicate keys; any replayed or identical request within the TTL window must return the existing cached signed plan without re-executing state mutations or generating duplicate ledger events, guaranteeing strict end-to-end idempotency.
 
 ### 4. [UNIVERSAL CORE] Timing-Safe Multi-Transport Authentication & Streaming Body-Size Defense
 All incoming requests over HTTP/SSE must authenticate against `MCP_API_KEY` via `Authorization: Bearer <key>`, `X-API-Key: <key>`, or `?apiKey=<key>`:
 - Token comparison must strictly utilize `hmac.compare_digest()`. If `ENVIRONMENT=production` or `REQUIRE_AUTH=true` and `MCP_API_KEY` is not configured, the server must fail closed with HTTP 401 Unauthorized.
 - Server access logs must register a `SensitiveQueryParamFilter` to sanitize `?apiKey=...` to `?apiKey=***`.
-- **Dual-Layer 10MB Payload Size Defense:** To isolate the system from denial-of-service memory exploitation vectors within the {{MAX_MEMORY_MB}}MB RAM ceiling, all FastAPI, SSE, and JSON-RPC transports must enforce a strict incoming payload upper body cap of 10MB (10,485,760 bytes):
+- **Dual-Layer 10MB Payload Size Defense:** To isolate the system from denial-of-service memory exploitation vectors within the 2048MB RAM ceiling, all FastAPI, SSE, and JSON-RPC transports must enforce a strict incoming payload upper body cap of 10MB (10,485,760 bytes):
   1. *Fast-Path Header Inspection:* If `Content-Length` is present and $> 10,485,760$ bytes, reject immediately with HTTP 413 Payload Too Large / JSON-RPC error code `-32600`.
   2. *Streaming Chunk Byte Counter:* For `Transfer-Encoding: chunked` or streaming requests lacking a `Content-Length` header, wrap the incoming stream in a streaming byte counter that terminates the connection and raises HTTP 413 the moment cumulative bytes exceed 10MB, before heap buffering.
 
 ### 5. [UNIVERSAL CORE] Dual-Path Resilience, High-Thinking Safeguards & Total Exception Cascade
 The system must guarantee 100% evaluation uptime through a tiered fallback cascade:
-1. **Primary:** Gemini 3.8 Flash High with exponential backoff and jitter (3 attempts on HTTP 429/503), dynamic `thinkingBudget=2048`, and output hard-capped at {{MAX_OUTPUT_TOKENS}} tokens per request (`maxOutputTokens={{MAX_OUTPUT_TOKENS}}`).
+1. **Primary:** Gemini 3.8 Flash High with exponential backoff and jitter (3 attempts on HTTP 429/503), dynamic `thinkingBudget=2048`, and output hard-capped at 8192 tokens per request (`maxOutputTokens=8192`).
 2. **Secondary:** OpenRouter/OpenAI-compatible client (e.g., Qwen 2.5 Coder 32B), automatically stripping `<think>...</think>` internal reasoning tags and markdown code blocks before JSON decoding.
 3. **Tertiary:** Deterministic SRE Heuristics engine executing offline rules (guaranteeing zero-cost GitHub CI/CD execution and 100% uptime during total AI API outages).
 - **Total Exception Cascade Guarantee:** Primary reasoning must be wrapped in an exhaustive exception handler. **Any** exception during Primary evaluation—including `httpx.TimeoutException`, `httpx.HTTPStatusError`, `json.JSONDecodeError`, `pydantic.ValidationError`, Protobuf parsing errors, empty/null model outputs, or RAM ceiling watchdog triggers—must be recorded in telemetry and immediately cascade to Secondary. Any failure in Secondary must cascade cleanly to Tertiary, with zero unhandled crashes.
-- **RAM Ceiling Watchdog:** If the structural evaluation context graph combined with token buffering runs a calculated hazard of breaching {{MEMORY_WATCH_MB}}MB (85–88% of the {{MAX_MEMORY_MB}}MB RAM ceiling), the engine must proactively cancel the generation turn and immediately drop down to the secondary or tertiary engine paths.
+- **RAM Ceiling Watchdog:** If the structural evaluation context graph combined with token buffering runs a calculated hazard of breaching 1750MB (85–88% of the 2048MB RAM ceiling), the engine must proactively cancel the generation turn and immediately drop down to the secondary or tertiary engine paths.
 - **Deterministic Static Data Catalog Fallback:** If `config/instance_mappings.json` is missing, corrupted, unreadable, or fails schema validation, the system must immediately raise a custom `CatalogNotFoundError` and automatically route execution to the Tertiary Deterministic Heuristics engine. Quiet fallbacks (such as defaulting to $0.0 savings or emitting an unhandled warning) are strictly forbidden.
 
 ### 6. [UNIVERSAL CORE] SQLite WAL Lock Isolation, Async Thread Offloading & Checkpoint Lifecycle
@@ -178,10 +178,10 @@ When binding Pydantic schemas to Gemini `responseSchema`:
 - **Object Schema Preservations:** If the schema contains variable metadata mapping dictionaries (e.g. `dict[str, Any]` fields), the extraction code must re-inject an explicit `{'type': 'object'}` component token flag right after cleaning out forbidden properties variables to ensure the Gemini internal Protobuf C++ parser recognizes the dynamic scope appropriately without throwing validation exceptions.
 - Explicitly exclude `execution_payload` (and any untyped `dict[str, Any]` fields) from the LLM `responseSchema` before sending to Gemini; these must be populated deterministically by `GuardrailEngine` after LLM inference.
 
-### 10. [UNIVERSAL CORE] Cloud-Native Volume Portability, {{MAX_MEMORY_MB}}MB RAM Ceiling & Audit Log Quotas
+### 10. [UNIVERSAL CORE] Cloud-Native Volume Portability, 2048MB RAM Ceiling & Audit Log Quotas
 - All storage paths (`DB_PATH`, `AUDIT_LOG_DIR`) must be configurable via environment variables.
-- In containerized environments, the entire process must execute as a non-root user (`sentinel:sentinel`, UID 10001) and stay strictly within a **{{MAX_MEMORY_MB}}MB RAM ceiling** (suitable for {{DEPLOY_TARGET_LABEL}}).
-- **Audit Log Rotation & Storage Retention Quota:** To prevent disk exhaustion on {{DEPLOY_TARGET_LABEL}} storage (e.g. 8GB–20GB root volumes), `audit_logs/` JSONL files must enforce daily rotation (`audit-YYYY-MM-DD.jsonl`), a 50MB per-file ceiling, and automated retention pruning (`AUDIT_LOG_MAX_RETENTION_DAYS=30`, cumulative storage cap of 500MB via `AUDIT_LOG_MAX_SIZE_MB=500`).
+- In containerized environments, the entire process must execute as a non-root user (`sentinel:sentinel`, UID 10001) and stay strictly within a **2048MB RAM ceiling** (suitable for Standard Enterprise Cloud (AWS / Azure / Kubernetes)).
+- **Audit Log Rotation & Storage Retention Quota:** To prevent disk exhaustion on Standard Enterprise Cloud (AWS / Azure / Kubernetes) storage (e.g. 8GB–20GB root volumes), `audit_logs/` JSONL files must enforce daily rotation (`audit-YYYY-MM-DD.jsonl`), a 50MB per-file ceiling, and automated retention pruning (`AUDIT_LOG_MAX_RETENTION_DAYS=30`, cumulative storage cap of 500MB via `AUDIT_LOG_MAX_SIZE_MB=500`).
 
 ### 11. [UNIVERSAL CORE] Centralized Modular Prompt Registry (`modular_prompt.md`)
 All modular system prompts, domain prompt templates, and agent instructions created or modified during development must be saved, indexed, and maintained inside `modular_prompt.md` at the repository root (synchronized with any runtime prompt modules under `prompts/modules/`). Never scatter undocumented prompts inline inside Python source files.
@@ -192,7 +192,7 @@ To prevent runaway autonomous agent loops from exhausting API quotas or racking 
 - **Session Budget Cap:** If cumulative session tokens exceed `MAX_SESSION_TOKEN_BUDGET` (default: 500,000 tokens) or cumulative spend breaches `DAILY_API_COST_LIMIT_USD` (default: $10.00), the client must immediately trip a circuit breaker.
 - **Fail-Safe Fallback:** Upon tripping the cost/token circuit breaker, the engine must immediately halt active frontier LLM calls, log an alert, and fall back to the Tertiary Deterministic Heuristics engine (guaranteeing 100% offline uptime at zero additional API cost).
 - **Tenant-Scoped Semantic Cache & Token Deduplication (`v1.6.5`):** Before invoking Primary Gemini, query the SQLite WAL semantic cache (`WHERE tenant_id = ?`, NFKC-normalized SHA-256 + cosine similarity `>= 0.96`, `SEMANTIC_CACHE_TTL_SEC=3600`); cache hits must be strictly bypassed for `Risk >= 3` mutations.
-  - *Cache Partitioning, Policy Hash, Vector Guards & RAM Cap (`FOR-165-008`–`010`, `F-010`–`F-012`):* Partition `semantic_cache` rows by `(tenant_id, embedding_model_id, policy_version_hash)` (covering active `ActionType` allowlist + prompt hash), require `math.isfinite()` + equal vector dimensions + non-zero L2 norms (`> 1e-12`, rejecting zero-norm/NaN/mismatch without `ZeroDivisionError`), enforce write-time NFKC + `<untrusted_telemetry_data>` sanitization, cap entries per tenant (`SEMANTIC_CACHE_MAX_ENTRIES=1000`) and globally (`SEMANTIC_CACHE_GLOBAL_MAX_ENTRIES=5000`) with LRU/TTL eviction for `{{MAX_MEMORY_MB}}MB` RAM safety, store `risk_score`, bypass cache when pre-screening or cached `risk_score >= 3`, and always pass cache hits through `GuardrailEngine` + fresh HMAC-SHA256 signing.
+  - *Cache Partitioning, Policy Hash, Vector Guards & RAM Cap (`FOR-165-008`–`010`, `F-010`–`F-012`):* Partition `semantic_cache` rows by `(tenant_id, embedding_model_id, policy_version_hash)` (covering active `ActionType` allowlist + prompt hash), require `math.isfinite()` + equal vector dimensions + non-zero L2 norms (`> 1e-12`, rejecting zero-norm/NaN/mismatch without `ZeroDivisionError`), enforce write-time NFKC + `<untrusted_telemetry_data>` sanitization, cap entries per tenant (`SEMANTIC_CACHE_MAX_ENTRIES=1000`) and globally (`SEMANTIC_CACHE_GLOBAL_MAX_ENTRIES=5000`) with LRU/TTL eviction for `2048MB` RAM safety, store `risk_score`, bypass cache when pre-screening or cached `risk_score >= 3`, and always pass cache hits through `GuardrailEngine` + fresh HMAC-SHA256 signing.
 
 ### 13. [UNIVERSAL CORE] Context Compaction & Telemetry Ingestion Hygiene (Zero Context Dumping)
 Dumping unindexed, raw multi-megabyte log files, large CSVs, or whole database dumps directly into reasoning prompts is strictly forbidden:
@@ -219,11 +219,11 @@ Dumping unindexed, raw multi-megabyte log files, large CSVs, or whole database d
 - **API Versioning & Protocol Negotiation:** All HTTP/SSE endpoints must support versioned routing prefixed with `/v1/` (`/v1/sse`, `/v1/messages`, `/v1/health`) alongside root backward-compatibility aliases (`/sse`, `/messages`, `/health`). For MCP transports (`stdio` and `SSE`), the server must implement protocol version negotiation during initialization (`initialize` method responding with supported protocol versions, e.g. `2024-11-05`), rejecting incompatible protocol major versions with JSON-RPC error code `-32602`.
 
 ### MCP Resources & Prompts Namespace
-- All resource URIs must use the project prefix: `{{MCP_URI_PREFIX}}://...` (e.g., `{{MCP_URI_PREFIX}}://audit/ledger`, `{{MCP_URI_PREFIX}}://policies/risk-matrix`, `{{MCP_URI_PREFIX}}://config/instance-mappings`, `{{MCP_URI_PREFIX}}://runbooks/waste-audit`).
+- All resource URIs must use the project prefix: `vendor://...` (e.g., `vendor://audit/ledger`, `vendor://policies/risk-matrix`, `vendor://config/instance-mappings`, `vendor://runbooks/waste-audit`).
 - MCP prompts must be registered with typed argument schemas and descriptive runbooks.
 
 ### Agent2Agent (A2A) Interoperability Standard (Optional Multi-Agent Mesh)
-- Define the strict architectural boundary: **MCP connects agents to tools and data (`{{MCP_URI_PREFIX}}://...`); A2A connects agents to peer agents**.
+- Define the strict architectural boundary: **MCP connects agents to tools and data (`vendor://...`); A2A connects agents to peer agents**.
 - When multi-agent service delegation is enabled, expose a read-only `/.well-known/agent.json` `AgentCard` manifest and authenticated `/v1/a2a/tasks` delegation endpoint enforcing the exact same timing-safe `hmac.compare_digest()` auth, canonical JSON HMAC-SHA256 payload sealing, `<=300s` anti-replay TTL, and 10MB streaming body ceiling. Enforce outbound SSRF URL validation (blocking RFC 1918 private IPs, loopback `127.0.0.0/8`, link-local `169.254.169.254` metadata endpoints, and non-HTTPS schemes in `ENVIRONMENT=production`) plus `delegation_depth` (max hop limit) and `visited_agents` cycle detection on `/v1/a2a/tasks`.
 
 ---
@@ -237,11 +237,11 @@ Every deployment must expose and track telemetry according to the **Four Golden 
 | **Latency** | p50, p95, p99 request duration | p99 $> 3500\text{ ms}$ (AI), $> 500\text{ ms}$ (Rules) | Scale compute / inspect backoff |
 | **Traffic** | Requests per second, active SSE streams | Sudden $10\times$ surge | Rate limit enforcement |
 | **Errors** | HTTP 4xx / 5xx error budget | $> 0.1\%$ error rate over 5 min | Inspect error logs / failover |
-| **Saturation** | Memory ceiling ({{MAX_MEMORY_MB}}MB watch) | $> {{MEMORY_WATCH_MB}}\text{ MB}$ ($85\text{--}88\%$ of {{MAX_MEMORY_MB}}MB) | Trigger memory GC / drop active round |
+| **Saturation** | Memory ceiling (2048MB watch) | $> 1750\text{ MB}$ ($85\text{--}88\%$ of 2048MB) | Trigger memory GC / drop active round |
 | **Payload Size** | Incoming request body byte count | Request $> 10\text{ MB}$ | Reject with HTTP 413 / error |
 | **Ledger Health** | SQLite WAL file size | `*.db-wal > 50\text{ MB}` | Run `PRAGMA wal_checkpoint(TRUNCATE)` |
 | **Disk Storage** | `audit_logs/` directory disk usage | `audit_logs/ > 500\text{ MB}` or file age $> 30\text{ d}$ | Trigger automated log rotation & retention prune |
-| **AI Tokens** | Gemini thinkingBudget vs. output | Output $> {{MAX_OUTPUT_TOKENS}}$ tokens per request | Enforce token ceiling / inspect loop |
+| **AI Tokens** | Gemini thinkingBudget vs. output | Output $> 8192$ tokens per request | Enforce token ceiling / inspect loop |
 | **Cascade Rate** | Primary $\to$ Secondary $\to$ Tertiary | Fallback $> 2.0\%$ of requests | Check Gemini API quotas / status |
 | **Security** | 401 Auth failures / HMAC failures | $> 5$ auth fails/min or $> 0$ HMAC fails | Block IP / trigger security incident |
 
@@ -276,7 +276,7 @@ When resolving requirements, architectural decisions, or ambiguity, adhere to th
 7. `docs/URD.md` (User Requirements: personas, workflows, use cases)
 8. `docs/ARCHITECTURE.md` (C4 diagrams, system boundaries, sequence flows)
 9. `docs/MONITORING_AND_OBSERVABILITY.md` (Operational telemetry, metrics, and alerting runbooks)
-10. `docs/{{CLOUD_DEPLOYMENT_GUIDE}}` (Turnkey deployment runbooks and infrastructure specs)
+10. `docs/Cloud_Deployment_Guide.md` (Turnkey deployment runbooks and infrastructure specs)
 11. `docs/MANUAL_TESTING_GUIDE.md` (Step-by-step manual testing & live data demo runbook with copy-pasteable Windows PowerShell & POSIX Bash commands, concrete sample JSON payloads, and CI-safe placeholder secrets)
 
 ---
@@ -290,7 +290,7 @@ When resolving requirements, architectural decisions, or ambiguity, adhere to th
 - **CI/CD Optimization Clause:** For all initial tasks spanning Phases 0 through Phase 6, executing clean local validation sweeps across ruff, mypy, and pytest entirely satisfies the active build validation pipeline. Remote distributed GitHub Actions workflows are only fully operational and mandatory once Phase 7.2 packaging infra is completed, preventing empty directory tool errors from breaking early stages.
 - **Mandatory Local Verification Gate (Single Quiet Verification Chain):** Before marking any checklist item `[x]` or advancing to the next batch, execute the quiet consolidated verification chain:
   ```bash
-  ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/{{PACKAGE_NAME}} --cov-report=term:skip-covered --cov-fail-under=90
+  ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90
   ```
   *(During Phase 0 and Phase 1 before Python sources exist under `src/`, static validation runs exclusively on Markdown hyperlinked integrity, schema validation files, and configuration syntax, preventing empty directory tool errors).*
 - **Deterministic Scripted-LLM Harness, Trajectory Assertions, Parallel Eval Grids & LLM-as-a-Judge:** Require `evals/golden_cases.json` runners to support offline `ScriptedAnswerLLM` deterministic mocks, multi-step **trajectory assertions** (verifying exact tool-call sequence and arguments, not just final strings), **parallel parameter-grid benchmarks** across model tiers (Primary vs. Secondary vs. Tertiary) that export a structured comparison scorecard (`DataFrame` / Markdown table & JSON artifact comparing `pass_rate`, `trajectory_accuracy`, `p95_latency_ms`, and `token_cost_usd` across Primary, Secondary, and Tertiary engines), and an **LLM-as-a-Judge rubric** (1–5 scoring on *Tool Selection Accuracy*, *Citation Groundedness*, and *Policy Adherence*) during Phase 12 adversarial audits.
@@ -313,7 +313,7 @@ When resolving requirements, architectural decisions, or ambiguity, adhere to th
        2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `docs/TRD.md` (lines <start–end>), and target files: `<file1>`, `<file2>`, `<file3>`.
        3. **Explicit Domain & Security Constraints:** Enforce active domain `ActionType` Enum allowlist, PII redaction, `CatalogNotFoundError`, canonical HMAC-SHA256 signing, 10MB body ceiling, and explicit `encoding="utf-8"`.
        4. **TDD & Verification Gate:** Create/update `tests/test_<module>.py`, then run:
-          `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/{{PACKAGE_NAME}} --cov-report=term:skip-covered --cov-fail-under=90`
+          `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
        5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor), emit this exact same structured 5-part handoff prompt upon completing the phase.
        ```
 - **Resumable Recovery Protocol (`git status --short`):** When resuming an interrupted session or turn, inspect `git status --short` first and read only modified or untracked files on disk rather than regenerating existing code.

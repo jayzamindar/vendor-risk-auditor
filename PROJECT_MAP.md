@@ -25,7 +25,7 @@
 - `Forensics.md` - On-demand read-only audit report generated only during `AUDIT ONLY` runs.
 - `init_project.py` - Zero-dependency bootstrapper (`--retrofit`, `--brief-file`, `--domain-brief`, `--scaffold-dirs`, `--git-init`).
 
-## Scaffold Target Layout (`src/{{PACKAGE_NAME}}/`)
+## Scaffold Target Layout (`src/vendor_risk_auditor/`)
 - `config.py` - Pydantic settings, model identifiers, memory/token thresholds, secrets.
 - `models/` - Pydantic v2 data contracts, ActionType Enum, telemetry, plans.
 - `guardrails/` - Safety scoring, quarantine patterns, deterministic IAM/rollback synthesis.
@@ -34,7 +34,7 @@
 - `ledger/` - SQLite WAL persistent audit store with per-op FileLock, `MemoryService`, FTS5 RRF, HITL checkpoints, & tenant semantic cache.
 - `mcp/` - Dual-transport MCP server (`stdio` & SSE, `POST /v1/plans/{plan_id}/resume`) + optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks`).
 - `observability.py` - OpenTelemetry spans, metrics, and structured logging.
-- `cli.py` - Click console entrypoint commands (`{{PROJECT_ID}}`).
+- `cli.py` - Click console entrypoint commands (`vendor-risk-auditor`).
 
 ## Portable Agent Skills (`skills/`)
 - `skills/<skill_name>/SKILL.md` - Portable capability manifests & typed contracts (path-traversal & symlink guarded).
