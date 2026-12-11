@@ -47,3 +47,22 @@
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-0): ...`); and emit this exact same structured 5-part handoff prompt for Phase 1.
 ```
+
+
+---
+
+## Phase 0: Requirements, Architecture & Navigation Hub
+
+### Completed Summary
+- Completed **Batch A (`0.1–0.5`)**: authored `Blueprint_Repo_Baseline_AuditReport.md`, `docs/PRD.md`, `docs/TRD.md` (with `api_principals`, `decision_ledger`, and isolated `pypdf` worker contracts), `docs/URD.md`, and `docs/ARCHITECTURE.md` (`0.–3.` Mermaid diagrams).
+- Completed **Batch B (`0.6–0.9`)**: tailored `README.md` (`1a–1f` diagrams, 4-tier Traffic-Light colors `GREEN=#1b5e20`, `YELLOW=#b26a00`, `RED=#c62828`, `QUARANTINE=#4a0007`, zero ghost dependencies) and `CHEATSHEET.md`, synced `Blueprint_Debug_Log.md` and `PROJECT_MAP.md`, marked Tasks `0.1–0.9` `[x]` in `Enterprise_Blueprint.md`, and updated `AUDIT_REMEDIATION_LOG.md` (`$0.14` Phase 0 `[Est. chars//4]`; `$0.18` cumulative excl. `v1.2` Red-Team).
+
+### Next-Phase 5-Part Handoff Prompt (Copy-Paste into Phase 1 Session)
+```markdown
+### Fresh-Session Handoff Prompt (Phase 1: Foundation, Packaging & Environment Security)
+1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase 1 (Tasks `1.1–1.6`; `Enterprise_Blueprint.md` lines 64–73) for `Vendor Risk Auditor` (`vendor-risk-auditor`): `pyproject.toml`, `.env.example`, `.gitignore`, stray scaffolding cleanup, `GEMINI.md` verification, and editable install + deterministic lockfile (`uv.lock` or `requirements.lock`).
+2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `GEMINI.md` (§2, lines 60–110), `Enterprise_Blueprint.md` (lines 64–73), and `docs/TRD.md` (§3, §5–§7 for env keys & `pypdf` pinning).
+3. **Explicit Domain & Security Constraints:** Target Python 3.13+; use `>=` minimum dependency floors (e.g., `filelock>=4.2.1`, `pypdf>=6.21.4` pinned in lockfile against decompression/infinite-loop advisories); configure `pytest-timeout` (`timeout = 15`, `timeout_method = "thread"`), `asyncio_mode = "auto"`, and `asyncio_default_fixture_loop_scope = "function"` in `pyproject.toml`; include all 27 Phase 1.2 env keys in `.env.example` (`GEMINI_API_KEY`, `GEMINI_MODEL_NAME`, `GEMINI_THINKING_BUDGET`, `MAX_OUTPUT_TOKENS`, `MAX_PAYLOAD_SIZE_BYTES`, `MAX_SESSION_TOKEN_BUDGET`, `DAILY_API_COST_LIMIT_USD`, `OPENROUTER_API_KEY`, `MCP_API_KEY`, `PLAN_SIGNING_SECRET`, `VENDOR_RISK_AUDITOR_WEBHOOK_SECRET`, `ENVIRONMENT`, `REQUIRE_AUTH`, `DB_PATH`, `AUDIT_LOG_DIR`, `FILELOCK_TIMEOUT_SEC`, `PORT`, `SEMANTIC_CACHE_TTL_SEC`, `SEMANTIC_CACHE_SIMILARITY_THRESHOLD`, `SEMANTIC_CACHE_MAX_ENTRIES`, `SEMANTIC_CACHE_GLOBAL_MAX_ENTRIES`, `PDF_WORKER_MAX_MEMORY_MB`, `PDF_MAX_CONCURRENT_WORKERS`, `PDF_PARSE_TIMEOUT_SEC`, `PDF_MAX_PAGES`, `PDF_MAX_EXTRACTED_CHARS`, `DECISION_LEDGER_RETENTION_DAYS`); document `cp .env.example .env` / `Copy-Item .env.example .env`; verify `.env` ignored via `git check-ignore -v .env`.
+4. **TDD & Verification Gate:** Verify `pip install -e ".[dev]"`, `git check-ignore -v .env`, lockfile generation, and `ruff` / `mypy` / `pytest` config syntax (if `src/` has only `__init__.py`, do not fail on missing modules).
+5. **Next Handoff Instruction:** Regardless of model family (Gemini, Claude, Qwen, DeepSeek, GPT, Cline, Cursor): on completion, update `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), `PROJECT_MAP.md`, `Enterprise_Blueprint.md` `[x]` checkboxes, and `BUILD_PROMPT.md`; commit a clean git state (`feat(phase-1): ...`); and emit the Phase 2 5-Part Handoff Prompt.
+```

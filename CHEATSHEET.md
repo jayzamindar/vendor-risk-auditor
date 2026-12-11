@@ -26,11 +26,12 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 |---|---|---|
 | `config.py` | Fail-closed settings, secrets, and resource limits | Fails closed (`RuntimeError`) in production if signing/webhook/API secrets are missing or default |
 | `models/` | Frozen Pydantic v2 contracts & input normalization | `ConfigDict(extra="forbid", frozen=True)` + Unicode NFKC normalization |
-| `guardrails/` | `ActionType` Enum allowlist, payload overwrite, HMAC & quarantine | Rejects unknown enums (`INVALID_ACTION_ENUM_TYPE`), quarantines Risk >= 3 without rollback, overwrites execution payloads deterministically |
-| `heuristics/` | Offline deterministic rule engine & static catalog | Raises `CatalogNotFoundError` on missing/corrupt catalog; guarantees 100% offline CI/CD uptime |
+| `ingestion/` | Isolated `pypdf` `spawn` worker (`ADV-006`) | `512MB` `RLIMIT_AS` (Linux), `<= 2` workers, `30s` timeout, `500` pages, `2M` chars; rejects encrypted/JS/XFA PDFs (`HOSTILE_OR_MALFORMED_DOCUMENT`) |
+| `guardrails/` | `ActionType` Enum allowlist, payload overwrite, HMAC & quarantine | Rejects unknown enums (`INVALID_ACTION_ENUM_TYPE`), quarantines Risk >= 3 without rollback, enforces negation-aware `len >= 12` citations, overwrites IAM/DLP/rollback |
+| `heuristics/` | Offline deterministic rule engine & static catalog | Raises `CatalogNotFoundError` on missing/corrupt `config/tprm_catalog.json`; guarantees 100% offline CI/CD uptime |
 | `reasoner/` | Primary Gemini + OpenRouter cascade & RAM watchdog | `maxOutputTokens=8192`, strips `<think>` tags on fallback, drops turn before breaching 2048MB RAM |
-| `ledger/` | SQLite WAL persistent store & JSONL rotation | `PRAGMA journal_mode=WAL;`, per-op `filelock.FileLock` for writes, lock-free MVCC reads, `idempotency_key` deduplication |
-| `mcp/` | Dual-transport gateway (`stdio` JSON-RPC 2.0 & Starlette SSE) | Timing-safe `hmac.compare_digest()` auth, `SensitiveQueryParamFilter`, 10MB streaming body cap (HTTP 413) |
+| `ledger/` | SQLite WAL, `api_principals`, `hitl_checkpoints` & `decision_ledger` | `PRAGMA journal_mode=WAL;`, per-op `FileLock` writes, MVCC reads, hash-chained `decision_ledger` (`2555d`, `ADV-008`) |
+| `mcp/` | Dual-transport gateway (`stdio` JSON-RPC 2.0 & Starlette SSE) | `MCP_API_KEY` + `X-Principal-Key` tenancy (`ADV-007`), `SensitiveQueryParamFilter`, 10MB streaming body cap (HTTP 413) |
 | `observability.py` | OpenTelemetry spans, metrics, and structured JSON logs | Scrubs `?apiKey=...` and secret headers before log emission |
 | `cli.py` | Console entrypoint (`vendor-risk-auditor`) | Validates inputs fail-closed and exposes operational/serve commands |
 | `skills/` | Portable Agent Skills (`SKILL.md` manifests) | Path-traversal-guarded skill loading (`Path.resolve().is_relative_to()`), symlink rejection, `exec()`/`eval()` ban, & explicit `encoding="utf-8"` |
@@ -108,7 +109,7 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 
 | Metric | Initial Estimate (Phase -1) | Final Cumulative Actual (Phase 12.5) | Variance |
 |---|---|---|---|
-| **Active Coding Model(s)** | *Populated in Phase -1* | *Synced in Phase 12.5* | — |
-| **Total Input Tokens** | *Est. Input Tokens* | *Actual Input Tokens* | *TBD* |
-| **Total Output Tokens** | *Est. Output Tokens* | *Actual Output Tokens* | *TBD* |
-| **Total Build Cost (USD)** | *Est. Cost (USD)* | *Actual Cost (USD)* | *TBD* |
+| **Active Coding Model(s)** | Gemini 4 Hydrogen (Medium) (`$1.25 / $5.00` per 1M) | *Pending Phase 12.5 reconciliation* | — |
+| **Total Input Tokens** | `1,265,000` | *Pending Phase 12.5 reconciliation* | — |
+| **Total Output Tokens** | `443,000` | *Pending Phase 12.5 reconciliation* | — |
+| **Total Build Cost (USD)** | `$3.80` | *Pending Phase 12.5 reconciliation* | — |
