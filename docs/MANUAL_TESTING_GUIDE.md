@@ -208,6 +208,9 @@ python3 -c 'import sys; sys.stdout.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method
 ```
 Expected: `413`
 
+> **SecOps Advisory — Query Parameter API Key Plaintext Exposure (`?apiKey=...`):**
+> Although `SensitiveQueryParamFilter` masks `apiKey=***` in `uvicorn.access` logs, upstream reverse proxies, load balancers, CDNs, and browser histories often record full URLs in plaintext. Always prefer `Authorization: Bearer <key>` or `X-API-Key: <key>` headers in production and automated integrations, reserving `?apiKey=` strictly for constrained SSE clients that cannot set custom headers.
+
 ### 4.4 `stdio` JSON-RPC 2.0 Probe
 
 **Windows PowerShell:**

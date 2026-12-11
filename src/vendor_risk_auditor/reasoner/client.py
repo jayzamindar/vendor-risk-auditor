@@ -23,7 +23,10 @@ from vendor_risk_auditor.reasoner.resilience import (
     check_ram_watchdog,
     execute_with_backoff,
 )
-from vendor_risk_auditor.reasoner.schema import clean_gemini_schema
+from vendor_risk_auditor.reasoner.schema import (
+    clean_gemini_schema,
+    verify_gemini_schema_preflight,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +97,23 @@ class GeminiReasonerClient:
             "responseMimeType": "application/json",
             "responseSchema": clean_gemini_schema(raw_schema),
         }
+
+    def preflight_response_schema(
+        self,
+        response_schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Validate responseSchema locally and against live/mocked Gemini endpoint."""
+        raw_schema = (
+            response_schema
+            if response_schema is not None
+            else RemediationAction.model_json_schema()
+        )
+        return verify_gemini_schema_preflight(
+            raw_schema,
+            api_key=self._settings.gemini_api_key,
+            model_name=self.model_name,
+            http_client=self._http_client,
+        )
 
     def _call_gemini_api(self, prompt: str) -> dict[str, Any]:
         """Invoke Gemini generateContent endpoint with exponential backoff & jitter."""

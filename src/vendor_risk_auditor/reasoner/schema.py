@@ -115,3 +115,78 @@ def clean_gemini_schema(
     defs_raw = schema.get("$defs", {})
     defs: dict[str, Any] = defs_raw if isinstance(defs_raw, dict) else {}
     return _clean_node(schema, defs, excluded_fields, frozenset())
+
+
+def validate_gemini_schema_structure(
+    cleaned_schema: dict[str, Any],
+    *,
+    excluded_fields: frozenset[str] = DEFAULT_EXCLUDED_FIELDS,
+) -> None:
+    """Verify sanitized schema conforms strictly to Gemini Protobuf OpenAPI 3.0 subset."""
+
+    def _walk(node: dict[str, Any], path: str) -> None:
+        for key in node:
+            if key not in ALLOWED_GEMINI_FIELDS:
+                raise ValueError(f"Forbidden Gemini schema keyword {key!r} at {path}")
+        if "properties" in node:
+            if node.get("type") != "object":
+                raise ValueError(f"Object node missing explicit type='object' at {path}")
+            props = node["properties"]
+            if not isinstance(props, dict):
+                raise ValueError(f"Invalid properties mapping at {path}")
+            for prop_name, prop_schema in props.items():
+                if prop_name in excluded_fields:
+                    raise ValueError(f"Excluded field {prop_name!r} leaked at {path}")
+                if isinstance(prop_schema, dict):
+                    _walk(prop_schema, f"{path}.properties.{prop_name}")
+        if "required" in node and isinstance(node["required"], list):
+            for req in node["required"]:
+                if req in excluded_fields:
+                    raise ValueError(f"Excluded required field {req!r} leaked at {path}")
+        if "items" in node and isinstance(node["items"], dict):
+            _walk(node["items"], f"{path}.items")
+
+    _walk(cleaned_schema, "$")
+
+
+def verify_gemini_schema_preflight(
+    raw_schema: dict[str, Any],
+    *,
+    api_key: str = "",
+    model_name: str = "gemini-3.8-flash-high",
+    http_client: Any | None = None,
+    excluded_fields: frozenset[str] = DEFAULT_EXCLUDED_FIELDS,
+) -> dict[str, Any]:
+    """Run structural Protobuf compliance check and optional live/mocked Gemini pre-flight."""
+    cleaned = clean_gemini_schema(raw_schema, excluded_fields=excluded_fields)
+    validate_gemini_schema_structure(cleaned, excluded_fields=excluded_fields)
+
+    if http_client is None and not api_key.strip():
+        return cleaned
+
+    import httpx
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": "Schema pre-flight check."}]}],
+        "generationConfig": {
+            "maxOutputTokens": 1,
+            "responseMimeType": "application/json",
+            "responseSchema": cleaned,
+        },
+    }
+    if http_client is not None:
+        resp = http_client.post(url, headers=headers, json=body, timeout=15.0)
+    else:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.post(url, headers=headers, json=body)
+
+    if resp.status_code >= 400:
+        raise ValueError(
+            f"Gemini responseSchema pre-flight rejected with HTTP {resp.status_code}: {resp.text}"
+        )
+    return cleaned
