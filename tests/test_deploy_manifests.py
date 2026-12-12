@@ -121,3 +121,33 @@ def test_deploy_script_and_serverless_dockerfile() -> None:
     assert 'DECISION_LEDGER_RETENTION_DAYS="2555"' in df_text
     assert 'PYTHONIOENCODING="utf-8"' in df_text
     assert "/v1/health" in df_text
+
+
+def test_release_container_workflow_manifest() -> None:
+    """Verify release-container.yml defines multi-cloud choices, /v1/health, and packages: write."""
+    wf_path = REPO_ROOT / ".github" / "workflows" / "release-container.yml"
+    data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+
+    assert data["permissions"]["contents"] == "write"
+    assert data["permissions"]["packages"] == "write"
+
+    triggers = data.get("on") or data.get(True)
+    assert triggers["push"]["tags"] == ["v*"]
+
+    target_cloud = triggers["workflow_dispatch"]["inputs"]["target_cloud"]
+    assert target_cloud["type"] == "choice"
+    assert target_cloud["default"] == "ghcr-universal"
+    assert target_cloud["options"] == [
+        "ghcr-universal",
+        "aws-ecr",
+        "azure-acr",
+        "gcp-artifact-registry",
+    ]
+
+    job = data["jobs"]["build-smoke-and-release"]
+    steps_text = "\n".join(str(step) for step in job["steps"])
+    assert "/v1/health" in steps_text
+    assert "ghcr.io" in data["env"]["REGISTRY"]
+    assert "jayzamindar/vendor-risk-auditor" in data["env"]["IMAGE_NAME"]
+    assert "softprops/action-gh-release@v2" in steps_text
+    assert "Blueprint_Production_Readiness_Report.md" in steps_text

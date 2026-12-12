@@ -306,6 +306,7 @@ When resolving requirements, architectural decisions, or ambiguity, adhere to th
   3. Scoped secret-scan exclusions (excluding `.github/workflows/ci.yml` itself and honoring `# pragma: allowlist secret` on synthetic test fixtures in `tests/` and `docs/`).
   4. Pinned lockfile hash verification (`uv.lock` or `requirements.lock`).
   5. Mandatory live green GitHub Actions verification (`git push origin main && gh run list --limit 1` or `gh run watch`) confirming `completed / success` before marking CI/CD tasks `[x]`.
+  6. Automated multi-cloud OCI release pipeline (`.github/workflows/release-container.yml`, `CR-001`): builds the CIS-hardened `Dockerfile` (`load: true`), verifies `GET /v1/health` HTTP `200` in a read-only non-root container (`10001:10001`), pushes `ghcr.io/jayzamindar/vendor-risk-auditor` (`v*` + `latest`) with optional `workflow_dispatch` `target_cloud` mirrors (`ghcr-universal`, `aws-ecr`, `azure-acr`, `gcp-artifact-registry`), and publishes GitHub Releases on `v*` tags using `Blueprint_Production_Readiness_Report.md`.
 - **Session Context Circuit Breaker & Fresh-Session Handoff Protocol:**
   - An AI agent session MUST NOT build more than **1–2 cohesive phases** (or exceed ~60% context window / 8–10 tool-heavy turns) in a single continuous chat session to avoid context rot, cognitive degradation, and hallucination loops.
   - Upon completing a phase batch (or detecting repeated lint/test retries or context bloat), the agent MUST:

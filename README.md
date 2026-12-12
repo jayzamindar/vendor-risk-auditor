@@ -337,6 +337,17 @@ vendor-risk-auditor serve --transport sse
 # or: vendor-risk-auditor serve --transport stdio
 ```
 
+### Automated Multi-Cloud OCI Container & GitHub Release (`ghcr.io`)
+
+Pull the CIS-hardened, non-root (`10001:10001`) OCI image published by [`.github/workflows/release-container.yml`](.github/workflows/release-container.yml) (verified via live read-only `GET /v1/health` HTTP `200` smoke probe):
+
+```bash
+docker pull ghcr.io/jayzamindar/vendor-risk-auditor:v1.0.0
+```
+
+- **Automated `v*` Tag Releases:** Pushing a `v*` tag builds the container, verifies `/v1/health`, pushes `ghcr.io/jayzamindar/vendor-risk-auditor` (`v*` + `latest`), and publishes a GitHub Release with `Blueprint_Production_Readiness_Report.md`.
+- **Interactive `workflow_dispatch` Cloud Selector:** Manually trigger the workflow with `target_cloud` (`ghcr-universal`, `aws-ecr`, `azure-acr`, or `gcp-artifact-registry`) to mirror the verified OCI image to your cloud registry.
+
 For AWS ECS Fargate, Azure Container Apps, and GCP Cloud Run manifests, see [`deploy/`](deploy/) and [Cloud Deployment Guide (`docs/Cloud_Deployment_Guide.md`)](docs/Cloud_Deployment_Guide.md).
 
 ---
