@@ -1,9 +1,9 @@
 # Vendor Risk Auditor (`vendor-risk-auditor`)
 
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=github-actions&logoColor=white)](Enterprise_Blueprint.md)
-[![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](Enterprise_Blueprint.md)
-[![Coverage >=90%](https://img.shields.io/badge/Coverage-%E2%89%A590%25-2EA44F)](Enterprise_Blueprint.md)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-blue)](Enterprise_Blueprint.md)
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=github-actions&logoColor=white)](.github/workflows/ci.yml)
+[![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Coverage >=90%](https://img.shields.io/badge/Coverage-%E2%89%A590%25-2EA44F)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-blue)](AUDIT_REMEDIATION_LOG.md)
 
 > **Vendor Risk Auditor eliminates unverified TPRM compliance approvals by pairing isolated `pypdf` ingestion, hybrid FTS5 + `numpy` RAG, constrained LLM reasoning, deterministic guardrails, and a hash-chained `decision_ledger` inside a 2048MB container.**
 
@@ -268,7 +268,6 @@ flowchart TD
 ├── GEMINI.md                      # Master engineering & security handbook
 ├── Enterprise_Blueprint.md        # Phase-by-phase production build blueprint
 ├── CHEATSHEET.md                  # Executive study guide & architect Q&A
-├── INTERVIEW.md                   # Live 90-second screen-share interview playbook
 ├── PROJECT_MAP.md                 # Compact module-to-symbol repository index
 ├── modular_prompt.md              # Centralized 6-section operator prompt registry
 ├── BUILD_PROMPT.md                # Replayable Phase -1 to Phase 12 build prompt chain
