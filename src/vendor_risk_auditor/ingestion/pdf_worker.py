@@ -281,20 +281,21 @@ def extract_pdf_isolated(
         proc.join(timeout=timeout_sec)
 
         if proc.is_alive():
-            if os.name == "posix" and proc.pid is not None:
+            pid = getattr(proc, "pid", None)
+            if os.name == "posix" and pid is not None:
                 killpg_fn = getattr(os, "killpg", None)
                 if callable(killpg_fn):
                     with suppress(ProcessLookupError, PermissionError, OSError):
-                        killpg_fn(proc.pid, signal.SIGTERM)
+                        killpg_fn(pid, signal.SIGTERM)
             proc.terminate()
             proc.join(timeout=2.0)
             if proc.is_alive():
-                if os.name == "posix" and proc.pid is not None:
+                if os.name == "posix" and pid is not None:
                     killpg_fn = getattr(os, "killpg", None)
                     sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
                     if callable(killpg_fn):
                         with suppress(ProcessLookupError, PermissionError, OSError):
-                            killpg_fn(proc.pid, sigkill)
+                            killpg_fn(pid, sigkill)
                 proc.kill()
                 proc.join(timeout=1.0)
             return PdfExtractionResult(

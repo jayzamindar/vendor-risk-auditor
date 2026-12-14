@@ -149,7 +149,7 @@ jobs:
             "${IMAGE_REF}" >/dev/null
 
       - name: Configure AWS OIDC credentials (optional)
-        if: github.event.inputs.target_cloud == 'aws-ecr' && vars.ECR_REGISTRY != '' && secrets.AWS_ROLE_TO_ASSUME != ''
+        if: github.event.inputs.target_cloud == 'aws-ecr' && vars.ECR_REGISTRY != ''
         uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c # v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
@@ -172,7 +172,7 @@ jobs:
             "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}"
 
       - name: Azure OIDC login (optional)
-        if: github.event.inputs.target_cloud == 'azure-acr' && vars.ACR_LOGIN_SERVER != '' && secrets.AZURE_CLIENT_ID != ''
+        if: github.event.inputs.target_cloud == 'azure-acr' && vars.ACR_LOGIN_SERVER != ''
         uses: azure/login@8216e11d8cd9b42fe925c852af8e76311ff067ac # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -195,7 +195,7 @@ jobs:
             "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}"
 
       - name: GCP OIDC auth (optional)
-        if: github.event.inputs.target_cloud == 'gcp-artifact-registry' && vars.GCP_ARTIFACT_REGISTRY != '' && secrets.GCP_WIF_PROVIDER != ''
+        if: github.event.inputs.target_cloud == 'gcp-artifact-registry' && vars.GCP_ARTIFACT_REGISTRY != ''
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
