@@ -149,6 +149,9 @@ def test_release_container_workflow_manifest() -> None:
 
     steps_text = "\n".join(str(step) for step in job["steps"])
     assert "/v1/health" in steps_text
+    assert "/tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001" in steps_text
+    assert "/app/data:rw,noexec,nosuid,size=64m,uid=10001,gid=10001" in steps_text
+    assert "/app/audit_logs:rw,noexec,nosuid,size=64m,uid=10001,gid=10001" in steps_text
     assert "ghcr.io" in data["env"]["REGISTRY"]
     assert "jayzamindar/vendor-risk-auditor" in data["env"]["IMAGE_NAME"]
     assert "softprops/action-gh-release@" in steps_text
