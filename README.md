@@ -345,10 +345,10 @@ Pull the CIS-hardened, non-root (`10001:10001`) OCI image published by [`.github
 docker pull ghcr.io/jayzamindar/vendor-risk-auditor:v1.0.1
 ```
 
-- **Automated `v*` Tag Releases:** Pushing a `v*` tag builds the container, verifies `/v1/health`, pushes `ghcr.io/jayzamindar/vendor-risk-auditor` (`v*` + `latest`), and publishes a GitHub Release with `Blueprint_Production_Readiness_Report.md`.
-- **Interactive `workflow_dispatch` Cloud Selector:** Manually trigger the workflow with `target_cloud` (`ghcr-universal`, `aws-ecr`, `azure-acr`, or `gcp-artifact-registry`) to mirror the verified OCI image to your cloud registry.
+- **Automated `v*` Tag Releases:** Pushing a `v*` tag builds the container, verifies `/v1/health`, pushes `ghcr.io/jayzamindar/vendor-risk-auditor` (`v*` + `latest`), attests `sbom.spdx.json` with keyless Sigstore `cosign` OIDC, and publishes a GitHub Release with `sbom.spdx.json`.
+- **Interactive `workflow_dispatch` Cloud Selector & 1-Click Rollback:** Manually trigger the workflow with `action` (`deploy` or `rollback`), `rollback_tag` (e.g., `v1.0.1`), and `target_cloud` (`ghcr-universal`, `aws-ecr`, `azure-acr`, or `gcp-artifact-registry`).
 
-For AWS ECS Fargate, Azure Container Apps, and GCP Cloud Run manifests, see [`deploy/`](deploy/) and [Cloud Deployment Guide (`docs/Cloud_Deployment_Guide.md`)](docs/Cloud_Deployment_Guide.md).
+For click-by-click GitHub UI deployment, live production upgrades (`v1.0.1` -> `v1.0.2`), 1-click rollback, and AWS ECS Fargate / Azure Container Apps / GCP Cloud Run manifests, see [`deploy/`](deploy/), [`deploy/SERVERLESS_BLUEPRINT.md`](deploy/SERVERLESS_BLUEPRINT.md), and the [Cloud Deployment Guide (`docs/Cloud_Deployment_Guide.md#7`)](docs/Cloud_Deployment_Guide.md#7-step-by-step-github-ui-deployment-live-production-upgrade--1-click-rollback-runbook).
 
 ---
 

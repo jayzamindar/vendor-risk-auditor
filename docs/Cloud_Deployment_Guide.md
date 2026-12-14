@@ -1,6 +1,8 @@
 # Cloud Deployment Guide (`vendor-risk-auditor`)
 
 > **Target Standard:** Standard Enterprise Cloud (AWS ECS Fargate, Azure Container Apps, Kubernetes) with CIS Docker Benchmark Hardening (`10001:10001`), `2048MB` Memory Ceiling, and Fail-Closed Cryptographic Governance.
+>
+> **Quick Navigation:** Looking for click-by-click GitHub UI deployment, live production upgrades (`v1.0.1` -> `v1.0.2`), or 1-click rollback? Jump to [Section 7: Step-by-Step GitHub UI Deployment, Live Production Upgrade & 1-Click Rollback Runbook](#7-step-by-step-github-ui-deployment-live-production-upgrade--1-click-rollback-runbook).
 
 ---
 
@@ -305,3 +307,100 @@ If `/v1/ready` reports degraded or `LEDGER_INTEGRITY_VIOLATION` is logged:
    ```bash
    vendor-risk-auditor audit --dry-run
    ```
+
+---
+
+## 7. Step-by-Step GitHub UI Deployment, Live Production Upgrade & 1-Click Rollback Runbook
+
+This section provides a beginner-friendly, click-by-click operational runbook for deploying, upgrading, and rolling back `vendor-risk-auditor` using [`.github/workflows/release-container.yml`](../.github/workflows/release-container.yml) and [`deploy/vendor-risk-auditor-deploy.sh`](../deploy/vendor-risk-auditor-deploy.sh). See also [`deploy/SERVERLESS_BLUEPRINT.md`](../deploy/SERVERLESS_BLUEPRINT.md) for serverless container limits.
+
+### Part 1 — Deploy Using the GitHub Actions Browser Button (`Actions -> Run workflow`)
+
+Use this workflow when you want to build, smoke-test, attest, and publish the CIS-hardened OCI container directly from your browser without running Docker locally:
+
+1. Open your repository on GitHub and click the **Actions** tab in the top navigation bar.
+2. In the left sidebar, select **Multi-Cloud OCI Container Build & GitHub Release**.
+3. Click the **Run workflow** dropdown button on the right side of the workflow run banner.
+4. Configure the workflow inputs:
+   - **Use workflow from:** `Branch: main`
+   - **`action`:** Select `deploy`
+   - **`rollback_tag`:** Leave blank
+   - **`target_cloud`:** Choose your target registry:
+     - `ghcr-universal` (GitHub Container Registry `ghcr.io` — default, works with zero extra cloud secrets)
+     - `aws-ecr` (pushes to GHCR and mirrors by `@sha256:` digest to AWS ECR)
+     - `azure-acr` (pushes to GHCR and mirrors by `@sha256:` digest to Azure ACR)
+     - `gcp-artifact-registry` (pushes to GHCR and mirrors by `@sha256:` digest to GCP Artifact Registry)
+5. Click the green **Run workflow** button.
+6. Click into the running workflow and confirm these key steps turn green:
+   - **Run live read-only non-root `/v1/health` smoke test:** Boots the built container as `--user 10001:10001 --read-only` with `uid=10001,gid=10001` tmpfs mounts and verifies `GET /v1/health` returns HTTP `200`.
+   - **Generate SPDX SBOM (`sbom.spdx.json`):** Produces the Software Bill of Materials for the verified image.
+   - **Push verified OCI image to GHCR:** Publishes the image to `ghcr.io/jayzamindar/vendor-risk-auditor`.
+   - **Attest SPDX SBOM with keyless Sigstore `cosign` OIDC:** Signs and verifies the `sbom.spdx.json` attestation against GitHub's OIDC issuer (`https://token.actions.githubusercontent.com`).
+
+---
+
+### Part 2 — Upgrade a Live Running Production App (`v1.0.1` -> `v1.0.2`)
+
+Follow this 3-step sequence to upgrade an active production instance without corrupting the SQLite WAL ledger or dropping active SSE connections:
+
+#### Step 1: Verify CI on `main`
+1. Merge or push your updated code to `main`.
+2. Open **Actions -> Enterprise CI & Supply-Chain Gate** and confirm the run is **green** (`115+` tests passing, `0` warnings, `>= 90%` branch coverage, `ruff`, `mypy`, `pip-audit`, and license/secret scans clean).
+
+#### Step 2: Publish a New Semantic Version Tag (`v1.0.2`)
+Choose either the GitHub browser UI or the CLI:
+- **Option A — GitHub Browser UI:**
+  1. Go to **Releases** (right sidebar of the repo home page) -> **Draft a new release**.
+  2. Click **Choose a tag**, type `v1.0.2`, and select **Create new tag: `v1.0.2` on publish**.
+  3. Set target branch to `main` and click **Publish release**.
+- **Option B — Git CLI:**
+  ```bash
+  git checkout main && git pull origin main
+  git tag -a v1.0.2 -m "Release v1.0.2"
+  git push origin v1.0.2
+  ```
+Pushing `v1.0.2` automatically triggers **Multi-Cloud OCI Container Build & GitHub Release**, which runs the `/v1/health` smoke probe, generates `sbom.spdx.json`, pushes `ghcr.io/jayzamindar/vendor-risk-auditor:v1.0.2` (and `:latest`), signs the `@sha256:` digest with Sigstore `cosign`, and attaches `sbom.spdx.json` to the GitHub Release.
+
+#### Step 3: Safe Production Cutover (Single-Writer SQLite WAL)
+Because `vendor-risk-auditor` runs as a single-writer SQLite WAL instance (`replicas: 1`), perform the cutover in order:
+1. **Checkpoint & Back Up the Ledger:** Flush WAL frames into the main database file and copy a timestamped backup before stopping the old container:
+   ```bash
+   sqlite3 /app/data/vendor_ledger.db "PRAGMA wal_checkpoint(TRUNCATE);"
+   cp /app/data/vendor_ledger.db "/app/data/vendor_ledger.db.bak.$(date -u +%Y%m%dT%H%M%SZ)"
+   ```
+2. **Preflight Config Check:** Validate environment variables and secrets before starting the new image:
+   ```bash
+   docker run --rm --env-file .env ghcr.io/jayzamindar/vendor-risk-auditor@sha256:<NEW_DIGEST> vendor-risk-auditor check-env
+   ```
+3. **Pull by Immutable `@sha256:` Digest & Drain Gracefully:** Pull the exact attested `@sha256:` digest, allow the `15s` `SSE_DRAIN_TIMEOUT_SEC` graceful drain (`stop_grace_period: 30s` in [`docker-compose.prod.yml`](../docker-compose.prod.yml)) on `SIGTERM` so active SSE streams and `PRAGMA wal_checkpoint(TRUNCATE);` finish cleanly, and start the `v1.0.2` container.
+4. **Post-Cutover Verification:** Confirm `/v1/health`, `/v1/ready`, and `decision_ledger` chain integrity are healthy:
+   ```bash
+   curl -fsS http://127.0.0.1:8080/v1/health
+   curl -fsS http://127.0.0.1:8080/v1/ready
+   ```
+
+---
+
+### Part 3 — 1-Click Rollback in GitHub (`action: rollback` + `rollback_tag`)
+
+If a newly deployed release exhibits an issue, restore the last known-good version **without rebuilding broken code**:
+
+1. Open your GitHub repository -> **Actions** tab -> **Multi-Cloud OCI Container Build & GitHub Release**.
+2. Click **Run workflow** and set:
+   - **Use workflow from:** `Branch: main`
+   - **`action`:** Select `rollback`
+   - **`rollback_tag`:** Enter the prior verified semver tag (for example, `v1.0.1`)
+   - **`target_cloud`:** Select your target cloud (`ghcr-universal`, `aws-ecr`, `azure-acr`, or `gcp-artifact-registry`)
+3. Click **Run workflow**.
+
+**CLI Equivalent (Local / VM Production Host):**
+```bash
+./deploy/vendor-risk-auditor-deploy.sh --rollback --tag v1.0.1
+```
+
+**What the 1-Click Rollback Job Does Automatically:**
+1. Validates `rollback_tag` against strict semver (`^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$`).
+2. Resolves the immutable `@sha256:` digest of `ghcr.io/jayzamindar/vendor-risk-auditor:<rollback_tag>` from GHCR.
+3. Verifies the keyless Sigstore `cosign` OIDC attestation (`--type spdxjson`) on that `@sha256:` digest.
+4. Boots the pinned `@sha256:` image in read-only non-root mode (`--user 10001:10001`) and runs the post-rollback `GET /v1/health` HTTP `200` probe.
+5. Only after `/v1/health` passes, re-tags `:latest` to the verified `@sha256:` digest, restoring production traffic immediately without rebuilding from source.
