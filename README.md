@@ -318,7 +318,7 @@ flowchart TD
 | `PLAN_SIGNING_SECRET` | HMAC-SHA256 key sealing every `AuditPlan` | Required in production (`>= 32` chars); use `local-demo-secret` for local tests |
 | `VENDOR_RISK_AUDITOR_WEBHOOK_SECRET` | HMAC secret for outbound/A2A callbacks | Required for signed webhook / A2A peer callbacks |
 
-### Local Setup, CLI & Dual-Transport Quickstart (`v1.0.0`)
+### Local Setup, CLI & Dual-Transport Quickstart (`v1.0.1`)
 
 ```bash
 # 1. Create virtual environment and install in editable mode
@@ -342,7 +342,7 @@ vendor-risk-auditor serve --transport sse
 Pull the CIS-hardened, non-root (`10001:10001`) OCI image published by [`.github/workflows/release-container.yml`](.github/workflows/release-container.yml) (verified via live read-only `GET /v1/health` HTTP `200` smoke probe):
 
 ```bash
-docker pull ghcr.io/jayzamindar/vendor-risk-auditor:v1.0.0
+docker pull ghcr.io/jayzamindar/vendor-risk-auditor:v1.0.1
 ```
 
 - **Automated `v*` Tag Releases:** Pushing a `v*` tag builds the container, verifies `/v1/health`, pushes `ghcr.io/jayzamindar/vendor-risk-auditor` (`v*` + `latest`), and publishes a GitHub Release with `Blueprint_Production_Readiness_Report.md`.

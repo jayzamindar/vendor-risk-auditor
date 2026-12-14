@@ -53,14 +53,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v3.10.0
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
 
       - name: Install Sigstore cosign
-        uses: sigstore/cosign-installer@7932c0d832e8d7524e9334a17ad68fc4f3bc4500 # v4.1.4
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Extract OCI image metadata (v* tag + latest)
         id: meta
-        uses: docker/metadata-action@369eb591f42913efd615e3c1b6b2512fafa216fa # v5.7.0
+        uses: docker/metadata-action@902fa8ec7d6ecbf8d84d538b9b233a880e428804 # v5.7.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -69,7 +69,7 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' }}
 
       - name: Build CIS-hardened Dockerfile (load for smoke test)
-        uses: docker/build-push-action@471d1dc4e07e5cd22c107f1d5320c324c407d5df # v6.15.0
+        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
         with:
           context: .
           file: ./Dockerfile
@@ -111,14 +111,14 @@ jobs:
           exit 1
 
       - name: Generate SPDX SBOM (sbom.spdx.json)
-        uses: anchore/sbom-action@dfcb83ba64a7b4618e7d23d8c1c4b7b252033c4a # v0.24.4
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.SMOKE_TAG }}
           format: spdx-json
           output-file: sbom.spdx.json
 
       - name: Log in to GitHub Container Registry (GHCR)
-        uses: docker/login-action@9780b26449df881fe02c47f7324326532551a3d5 # v3.3.0
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -126,7 +126,7 @@ jobs:
 
       - name: Push verified OCI image to GHCR
         id: push
-        uses: docker/build-push-action@471d1dc4e07e5cd22c107f1d5320c324c407d5df # v6.15.0
+        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
         with:
           context: .
           file: ./Dockerfile
@@ -150,7 +150,7 @@ jobs:
 
       - name: Configure AWS OIDC credentials (optional)
         if: github.event.inputs.target_cloud == 'aws-ecr' && vars.ECR_REGISTRY != ''
-        uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c # v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -173,7 +173,7 @@ jobs:
 
       - name: Azure OIDC login (optional)
         if: github.event.inputs.target_cloud == 'azure-acr' && vars.ACR_LOGIN_SERVER != ''
-        uses: azure/login@8216e11d8cd9b42fe925c852af8e76311ff067ac # v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -218,7 +218,7 @@ jobs:
 
       - name: Create or update GitHub Release (v* tags)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@c062e08bd53c515e5b85687ab245d625d97f8c05 # v2.2.1
+        uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1
         with:
           name: Release ${{ github.ref_name }}
           files: sbom.spdx.json
@@ -240,10 +240,10 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v3.10.0
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
 
       - name: Install Sigstore cosign
-        uses: sigstore/cosign-installer@7932c0d832e8d7524e9334a17ad68fc4f3bc4500 # v4.1.4
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Validate rollback_tag semver format
         env:
@@ -256,7 +256,7 @@ jobs:
           fi
 
       - name: Log in to GitHub Container Registry (GHCR)
-        uses: docker/login-action@9780b26449df881fe02c47f7324326532551a3d5 # v3.3.0
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
