@@ -6,7 +6,17 @@
 .ruff_cache/
 __pycache__/
 *.pyc
+.env*
+**/.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
 data/
+*.db*
+*.sqlite*
 audit_logs/
 tests/
 evals/
@@ -15,3 +25,4 @@ docs/
 !README.md
 !prompts/
 !skills/
+Forensics.md

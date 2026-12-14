@@ -3,7 +3,7 @@
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=github-actions&logoColor=white)](.github/workflows/ci.yml)
 [![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Coverage >=90%](https://img.shields.io/badge/Coverage-%E2%89%A590%25-2EA44F)](pyproject.toml)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-blue)](AUDIT_REMEDIATION_LOG.md)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-blue)](AUDIT_REMEDIATION_LOG.md)
 
 > **Vendor Risk Auditor eliminates unverified TPRM compliance approvals by pairing isolated `pypdf` ingestion, hybrid FTS5 + `numpy` RAG, constrained LLM reasoning, deterministic guardrails, and a hash-chained `decision_ledger` inside a 2048MB container.**
 

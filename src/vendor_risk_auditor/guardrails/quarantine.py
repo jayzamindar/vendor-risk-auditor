@@ -97,6 +97,7 @@ def verify_plan_signature(
     plan: AuditPlan,
     signing_secret: str,
     *,
+    previous_signing_secret: str = "",
     current_time: datetime | None = None,
     seen_plan_ids: set[str] | None = None,
 ) -> tuple[bool, str | None]:
@@ -118,15 +119,25 @@ def verify_plan_signature(
         ensure_ascii=False,
     )
     expected_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    expected_signature = hmac.new(
-        signing_secret.encode("utf-8"),
-        canonical.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-
     if not hmac.compare_digest(plan.plan_digest, expected_digest):
         return False, "INVALID_DIGEST"
-    if not hmac.compare_digest(plan.plan_signature, expected_signature):
+
+    candidate_secrets = [signing_secret]
+    if previous_signing_secret and previous_signing_secret != signing_secret:
+        candidate_secrets.append(previous_signing_secret)
+
+    signature_valid = any(
+        hmac.compare_digest(
+            plan.plan_signature,
+            hmac.new(
+                secret.encode("utf-8"),
+                canonical.encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest(),
+        )
+        for secret in candidate_secrets
+    )
+    if not signature_valid:
         return False, "INVALID_SIGNATURE"
 
     if seen_plan_ids is not None:

@@ -1,0 +1,17 @@
+# Zero-Trust AI Context Firewall for Claude (v1.7.2)
+.env*
+**/.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+.secrets/
+*service-account*.json
+data/
+*.db*
+*.sqlite*
+audit_logs/
+Forensics.md
+.venv/

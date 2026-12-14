@@ -26,7 +26,7 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 |---|---|---|
 | `config.py` | Fail-closed settings, secrets, and resource limits | Fails closed (`RuntimeError`) in production if signing/webhook/API secrets are missing or default |
 | `models/` | Frozen Pydantic v2 contracts & input normalization | `ConfigDict(extra="forbid", frozen=True)` + Unicode NFKC normalization |
-| `ingestion/` | Isolated `pypdf` `spawn` worker (`ADV-006`) | `512MB` `RLIMIT_AS` (Linux), `<= 2` workers, `30s` timeout, `500` pages, `2M` chars; rejects encrypted/JS/XFA PDFs (`HOSTILE_OR_MALFORMED_DOCUMENT`) |
+| `ingestion/` | Isolated `pypdf` `spawn` worker (`ADV-006`) | `512MB` `RLIMIT_DATA` + RSS (Linux), `<= 2` workers, `30s` timeout, `os.killpg()` cleanup, `500` pages, `2M` chars; rejects encrypted/JS/XFA PDFs (`HOSTILE_OR_MALFORMED_DOCUMENT`) |
 | `guardrails/` | `ActionType` Enum allowlist, payload overwrite, HMAC & quarantine | Rejects unknown enums (`INVALID_ACTION_ENUM_TYPE`), quarantines Risk >= 3 without rollback, enforces negation-aware `len >= 12` citations, overwrites IAM/DLP/rollback |
 | `heuristics/` | Offline deterministic rule engine & static catalog | Raises `CatalogNotFoundError` on missing/corrupt `config/tprm_catalog.json`; guarantees 100% offline CI/CD uptime |
 | `reasoner/` | Primary Gemini + OpenRouter cascade & RAM watchdog | `maxOutputTokens=8192`, strips `<think>` tags on fallback, drops turn before breaching 2048MB RAM |

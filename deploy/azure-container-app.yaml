@@ -48,7 +48,7 @@ properties:
         storageType: EmptyDir
     containers:
       - name: vendor-risk-auditor
-        image: <ACR_NAME>.azurecr.io/vendor-risk-auditor:latest
+        image: <ACR_NAME>.azurecr.io/vendor-risk-auditor@sha256:0000000000000000000000000000000000000000000000000000000000000000
         resources:
           cpu: 1.0
           memory: 2Gi

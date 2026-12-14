@@ -29,8 +29,16 @@ from vendor_risk_auditor.observability import ObservabilityManager
 
 _logger = logging.getLogger(__name__)
 _GENESIS_HASH = "0" * 64
-_SCHEMA_VERSION = 3
+_MIN_SUPPORTED_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 4
 _AUDIT_LOG_DATE_RE = re.compile(r"^audit-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.jsonl$")
+
+
+def compute_hmac_key_id(secret: str) -> str:
+    """Return a non-secret 8-char key-epoch identifier for a signing secret."""
+    if not secret:
+        return ""
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()[:8]
 
 
 class AuditLedgerStore:
@@ -42,6 +50,7 @@ class AuditLedgerStore:
         audit_log_dir: Path = Path("audit_logs"),
         filelock_timeout_sec: float = 10.0,
         signing_secret: str = "",
+        previous_signing_secret: str = "",
         *,
         audit_log_max_file_bytes: int = 50 * 1024 * 1024,
         audit_log_max_retention_days: int = 30,
@@ -54,6 +63,9 @@ class AuditLedgerStore:
         self._audit_log_dir = audit_log_dir
         self._filelock_timeout_sec = filelock_timeout_sec
         self._signing_secret = signing_secret
+        self._previous_signing_secret = (
+            previous_signing_secret if previous_signing_secret != signing_secret else ""
+        )
         self._audit_log_max_file_bytes = max(1024, audit_log_max_file_bytes)
         self._audit_log_max_retention_days = max(1, audit_log_max_retention_days)
         self._audit_log_max_total_bytes = max(1024, audit_log_max_total_bytes)
@@ -85,6 +97,11 @@ class AuditLedgerStore:
             try:
                 version_row = conn.execute("PRAGMA user_version;").fetchone()
                 current_version = int(version_row[0]) if version_row else 0
+                if current_version > _SCHEMA_VERSION:
+                    raise RuntimeError(
+                        f"Unsupported future DB schema version {current_version} "
+                        f"(max supported {_SCHEMA_VERSION})."
+                    )
                 if current_version < _SCHEMA_VERSION:
                     conn.execute("BEGIN IMMEDIATE;")
                     try:
@@ -125,6 +142,7 @@ class AuditLedgerStore:
                                 prev_hash TEXT NOT NULL,
                                 entry_hash TEXT NOT NULL,
                                 entry_hmac TEXT NOT NULL,
+                                hmac_key_id TEXT NOT NULL DEFAULT '',
                                 created_at_ms INTEGER NOT NULL
                             )
                             """
@@ -269,6 +287,16 @@ class AuditLedgerStore:
                                 ON long_term_memories(tenant_id, entity_id, expires_at_ms)
                                 """
                             )
+                        if current_version < 4:
+                            cols = {
+                                str(r["name"])
+                                for r in conn.execute("PRAGMA table_info(decision_ledger);")
+                            }
+                            if "hmac_key_id" not in cols:
+                                conn.execute(
+                                    "ALTER TABLE decision_ledger "
+                                    "ADD COLUMN hmac_key_id TEXT NOT NULL DEFAULT '';"
+                                )
                         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION};")
                         conn.execute("COMMIT;")
                     except Exception:
@@ -317,6 +345,7 @@ class AuditLedgerStore:
             ensure_ascii=False,
         )
         entry_hash = hashlib.sha256(f"{prev_hash}{canonical_entry}".encode()).hexdigest()
+        hmac_key_id = compute_hmac_key_id(self._signing_secret)
         entry_hmac = hmac.new(
             self._signing_secret.encode("utf-8"),
             f"ledger-v1:{entry_hash}".encode(),
@@ -328,8 +357,8 @@ class AuditLedgerStore:
             INSERT INTO decision_ledger (
                 tenant_id, principal_id, event_type, plan_id, plan_digest,
                 policy_version_hash, payload_json, prev_hash, entry_hash,
-                entry_hmac, created_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                entry_hmac, hmac_key_id, created_at_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 tenant_id,
@@ -342,6 +371,7 @@ class AuditLedgerStore:
                 prev_hash,
                 entry_hash,
                 entry_hmac,
+                hmac_key_id,
                 now_ms,
             ),
         )
@@ -698,19 +728,34 @@ class AuditLedgerStore:
                     ).fetchone()
                     plan_digest = str(plan_row["plan_digest"]) if plan_row else _GENESIS_HASH
 
-                    expected_sig = self._sign_checkpoint(
-                        {
-                            "approval_token_hash": str(row["approval_token_hash"]),
-                            "checkpoint_id": str(row["checkpoint_id"]),
-                            "expires_at_ms": int(row["expires_at_ms"]),
-                            "plan_id": str(row["plan_id"]),
-                            "policy_version_hash": str(row["policy_version_hash"]),
-                            "requester_id": str(row["requester_id"]),
-                            "reviewer_id": str(row["reviewer_id"]),
-                            "tenant_id": str(row["tenant_id"]),
-                        }
+                    sign_payload = {
+                        "approval_token_hash": str(row["approval_token_hash"]),
+                        "checkpoint_id": str(row["checkpoint_id"]),
+                        "expires_at_ms": int(row["expires_at_ms"]),
+                        "plan_id": str(row["plan_id"]),
+                        "policy_version_hash": str(row["policy_version_hash"]),
+                        "requester_id": str(row["requester_id"]),
+                        "reviewer_id": str(row["reviewer_id"]),
+                        "tenant_id": str(row["tenant_id"]),
+                    }
+                    canonical_chk = json.dumps(
+                        sign_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
                     )
-                    if not hmac.compare_digest(str(row["checkpoint_signature"]), expected_sig):
+                    candidate_secrets = [self._signing_secret]
+                    if self._previous_signing_secret:
+                        candidate_secrets.append(self._previous_signing_secret)
+                    sig_ok = any(
+                        hmac.compare_digest(
+                            str(row["checkpoint_signature"]),
+                            hmac.new(
+                                secret.encode("utf-8"),
+                                canonical_chk.encode("utf-8"),
+                                hashlib.sha256,
+                            ).hexdigest(),
+                        )
+                        for secret in candidate_secrets
+                    )
+                    if not sig_ok:
                         conn.execute("COMMIT;")
                         return False, "INVALID_CHECKPOINT_SIGNATURE"
 
@@ -1009,13 +1054,19 @@ class AuditLedgerStore:
                 """
                 SELECT seq, tenant_id, principal_id, event_type, plan_id, plan_digest,
                        policy_version_hash, payload_json, prev_hash, entry_hash,
-                       entry_hmac, created_at_ms
+                       entry_hmac, hmac_key_id, created_at_ms
                 FROM decision_ledger
                 ORDER BY seq ASC
                 """
             ).fetchall()
         finally:
             conn.close()
+
+        active_keys: dict[str, str] = {}
+        for secret in (self._signing_secret, self._previous_signing_secret):
+            key_id = compute_hmac_key_id(secret)
+            if key_id or secret == "":
+                active_keys[key_id] = secret
 
         expected_seq = 1
         expected_prev_hash = _GENESIS_HASH
@@ -1054,15 +1105,37 @@ class AuditLedgerStore:
                 self._record_integrity_failure(reason)
                 return False, reason
 
-            expected_hmac = hmac.new(
-                self._signing_secret.encode("utf-8"),
-                f"ledger-v1:{recomputed_hash}".encode(),
-                hashlib.sha256,
-            ).hexdigest()
-            if not hmac.compare_digest(str(row["entry_hmac"]), expected_hmac):
-                reason = f"ENTRY_HMAC_MISMATCH_AT_SEQ_{seq}"
-                self._record_integrity_failure(reason)
-                return False, reason
+            row_key_id = str(row["hmac_key_id"] or "")
+            if row_key_id:
+                if row_key_id in active_keys:
+                    expected_hmac = hmac.new(
+                        active_keys[row_key_id].encode("utf-8"),
+                        f"ledger-v1:{recomputed_hash}".encode(),
+                        hashlib.sha256,
+                    ).hexdigest()
+                    if not hmac.compare_digest(str(row["entry_hmac"]), expected_hmac):
+                        reason = f"ENTRY_HMAC_MISMATCH_AT_SEQ_{seq}"
+                        self._record_integrity_failure(reason)
+                        return False, reason
+            else:
+                # Legacy rows without hmac_key_id: verify against active/previous keys.
+                candidate_secrets = [self._signing_secret]
+                if self._previous_signing_secret:
+                    candidate_secrets.append(self._previous_signing_secret)
+                if not any(
+                    hmac.compare_digest(
+                        str(row["entry_hmac"]),
+                        hmac.new(
+                            secret.encode("utf-8"),
+                            f"ledger-v1:{recomputed_hash}".encode(),
+                            hashlib.sha256,
+                        ).hexdigest(),
+                    )
+                    for secret in candidate_secrets
+                ):
+                    reason = f"ENTRY_HMAC_MISMATCH_AT_SEQ_{seq}"
+                    self._record_integrity_failure(reason)
+                    return False, reason
 
             expected_seq += 1
             expected_prev_hash = recomputed_hash

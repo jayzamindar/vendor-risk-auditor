@@ -343,3 +343,64 @@ def test_rss_ceiling_enforced_and_quarantined(monkeypatch: pytest.MonkeyPatch) -
     assert payload["quarantined"] is True
     assert payload["quarantine_reason"] == "HOSTILE_OR_MALFORMED_DOCUMENT"
     assert "MemoryError" in payload["error"]
+
+
+def test_pdf_worker_timeout_terminates_posix_process_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify POSIX process-group killpg is invoked on PDF worker timeout."""
+    import os
+    import queue
+    import signal
+
+    import vendor_risk_auditor.ingestion.pdf_worker as pw
+
+    killed: list[tuple[int, int]] = []
+
+    class _StubProc:
+        pid = 42424
+        exitcode = None
+
+        def start(self) -> None:
+            pass
+
+        def join(self, timeout: float | None = None) -> None:
+            pass
+
+        def is_alive(self) -> bool:
+            return True
+
+        def terminate(self) -> None:
+            pass
+
+        def kill(self) -> None:
+            pass
+
+    class _StubCtx:
+        def Queue(self, maxsize: int = 1) -> Any:
+            return queue.Queue(maxsize=maxsize)
+
+        def Process(self, *args: Any, **kwargs: Any) -> _StubProc:
+            return _StubProc()
+
+    monkeypatch.setattr(pw.multiprocessing, "get_context", lambda _mode: _StubCtx())
+    monkeypatch.setattr(pw.os, "name", "posix")
+    monkeypatch.setattr(
+        os,
+        "killpg",
+        lambda pgid, sig: killed.append((pgid, int(sig))),
+        raising=False,
+    )
+
+    res = extract_pdf_isolated(b"%PDF-1.4\n", timeout_sec=0.05)
+    assert res.quarantined is True
+    assert (42424, int(signal.SIGTERM)) in killed
+
+
+def test_extract_pdf_isolated_async_enforces_shared_concurrency_cap() -> None:
+    """Verify extract_pdf_isolated_async reuses a shared Semaphore per cap."""
+    from vendor_risk_auditor.ingestion.pdf_worker import _get_shared_worker_semaphore
+
+    s1 = _get_shared_worker_semaphore(2)
+    s2 = _get_shared_worker_semaphore(2)
+    assert s1 is s2

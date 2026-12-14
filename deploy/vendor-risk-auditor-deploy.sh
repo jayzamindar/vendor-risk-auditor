@@ -18,6 +18,8 @@ ENV_FILE="${PROJECT_ROOT}/.env"
 
 ACTION="deploy"
 CLOUD_TARGET=""
+ROLLBACK_TAG=""
+IMAGE_REPO="${IMAGE_REPO:-ghcr.io/jayzamindar/vendor-risk-auditor}"
 DRY_RUN=false
 
 usage() {
@@ -26,6 +28,8 @@ Usage: deploy/vendor-risk-auditor-deploy.sh [OPTIONS]
 
 Options:
   --deploy             Build and start docker-compose.prod.yml (default)
+  --rollback           Roll back to a verified @sha256: image digest for --tag <v*>
+  --tag <vX.Y.Z>       Semver release tag for --rollback (e.g. v1.0.0)
   --down               Stop and remove the production Compose stack
   --status             Show container status and /v1/health probe
   --dry-run            Validate prerequisites, secrets, and Compose config without starting
@@ -39,6 +43,18 @@ while [[ $# -gt 0 ]]; do
     --deploy)
       ACTION="deploy"
       shift
+      ;;
+    --rollback)
+      ACTION="rollback"
+      shift
+      ;;
+    --tag)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: --tag requires a semver tag argument (e.g. v1.0.0)." >&2
+        exit 1
+      fi
+      ROLLBACK_TAG="$2"
+      shift 2
       ;;
     --down)
       ACTION="down"
@@ -99,11 +115,16 @@ validate_production_secrets() {
       continue
     fi
     case "${val,,}" in
-      replace-with-*|changeme*|default*|insecure*)
+      replace-with-*|changeme*|default*|insecure*|local-demo-*|placeholder*)
         echo "ERROR: ${var_name} uses a placeholder prefix and is rejected in production." >&2
         missing=1
+        continue
         ;;
     esac
+    if [[ "${#val}" -lt 32 ]]; then
+      echo "ERROR: ${var_name} must be at least 32 characters in production." >&2
+      missing=1
+    fi
   done
   if [[ "${missing}" -ne 0 ]]; then
     exit 1
@@ -180,6 +201,43 @@ if [[ "${ACTION}" == "status" ]]; then
     curl -fsS "http://127.0.0.1:8080/v1/health" && echo ""
   fi
   exit 0
+fi
+
+if [[ "${ACTION}" == "rollback" ]]; then
+  if [[ ! "${ROLLBACK_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
+    echo "ERROR: --rollback requires a valid semver --tag matching ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$." >&2
+    exit 1
+  fi
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    echo "[DRY-RUN] Would resolve @sha256: digest for ${IMAGE_REPO}:${ROLLBACK_TAG}, verify cosign OIDC attestation, and probe /v1/health."
+    exit 0
+  fi
+  TARGET_REF="${IMAGE_REPO}:${ROLLBACK_TAG}"
+  DIGEST="$(docker buildx imagetools inspect "${TARGET_REF}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+  if [[ ! "${DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+    echo "ERROR: Failed to resolve immutable sha256 digest for ${TARGET_REF}." >&2
+    exit 1
+  fi
+  PINNED_REF="${IMAGE_REPO}@${DIGEST}"
+  if command -v cosign >/dev/null 2>&1; then
+    cosign verify-attestation \
+      --type spdxjson \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp "^https://github\.com/jayzamindar/vendor-risk-auditor/\.github/workflows/release-container\.yml@" \
+      "${PINNED_REF}" >/dev/null
+  fi
+  docker pull "${PINNED_REF}"
+  docker tag "${PINNED_REF}" vendor-risk-auditor:prod
+  docker compose -f "${COMPOSE_FILE}" up -d --no-build
+  for _ in $(seq 1 20); do
+    if command -v curl >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:8080/v1/health" >/dev/null 2>&1; then
+      echo "Rollback to ${PINNED_REF} healthy on /v1/health"
+      exit 0
+    fi
+    sleep 2
+  done
+  echo "ERROR: Post-rollback /v1/health probe failed." >&2
+  exit 1
 fi
 
 load_env_if_present

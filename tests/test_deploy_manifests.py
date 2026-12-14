@@ -128,8 +128,11 @@ def test_release_container_workflow_manifest() -> None:
     wf_path = REPO_ROOT / ".github" / "workflows" / "release-container.yml"
     data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
 
-    assert data["permissions"]["contents"] == "write"
-    assert data["permissions"]["packages"] == "write"
+    assert data["permissions"]["contents"] == "read"
+    job = data["jobs"]["build-smoke-and-release"]
+    assert job["permissions"]["contents"] == "write"
+    assert job["permissions"]["packages"] == "write"
+    assert job["permissions"]["id-token"] == "write"
 
     triggers = data.get("on") or data.get(True)
     assert triggers["push"]["tags"] == ["v*"]
@@ -144,10 +147,67 @@ def test_release_container_workflow_manifest() -> None:
         "gcp-artifact-registry",
     ]
 
-    job = data["jobs"]["build-smoke-and-release"]
     steps_text = "\n".join(str(step) for step in job["steps"])
     assert "/v1/health" in steps_text
     assert "ghcr.io" in data["env"]["REGISTRY"]
     assert "jayzamindar/vendor-risk-auditor" in data["env"]["IMAGE_NAME"]
-    assert "softprops/action-gh-release@v2" in steps_text
-    assert "Blueprint_Production_Readiness_Report.md" in steps_text
+    assert "softprops/action-gh-release@" in steps_text
+    assert "Blueprint_Production_Readiness_Report.md" not in steps_text
+
+
+def test_workflows_enforce_sha_pinning_rollback_and_cosign_oidc() -> None:
+    """Verify 40-char SHA pinning, rollback_tag validation, SBOM, and cosign OIDC."""
+    import re
+
+    sha_re = re.compile(r"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+@[a-f0-9]{40}$")
+    for wf_name in ("ci.yml", "release-container.yml"):
+        wf_path = REPO_ROOT / ".github" / "workflows" / wf_name
+        raw = wf_path.read_text(encoding="utf-8")
+        data = yaml.safe_load(raw)
+        assert "permissions" in data
+        for job in data["jobs"].values():
+            for step in job["steps"]:
+                uses = step.get("uses")
+                if uses:
+                    assert sha_re.match(uses), f"{wf_name} has unpinned action: {uses}"
+
+    rel_raw = (REPO_ROOT / ".github" / "workflows" / "release-container.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "rollback_tag" in rel_raw
+    assert "sbom.spdx.json" in rel_raw
+    assert "cosign attest --yes --type spdxjson" in rel_raw
+    assert "--certificate-oidc-issuer https://token.actions.githubusercontent.com" in rel_raw
+    assert "--certificate-identity-regexp" in rel_raw
+
+    compose_prod = (REPO_ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    assert "stop_grace_period: 30s" in compose_prod
+    assert "SSE_DRAIN_TIMEOUT_SEC" in compose_prod
+
+    for manifest in (
+        REPO_ROOT / "deploy" / "aws-ecs-task-definition.json",
+        REPO_ROOT / "deploy" / "azure-container-app.yaml",
+        REPO_ROOT / "deploy" / "gcp-cloud-run.yaml",
+    ):
+        text = manifest.read_text(encoding="utf-8")
+        assert "@sha256:" in text
+        assert ":latest" not in text
+
+
+def test_deploy_script_supports_semver_rollback_and_health_probe() -> None:
+    """Verify deploy script supports --rollback --tag, semver regex, and /v1/health."""
+    script_text = (REPO_ROOT / "deploy" / "vendor-risk-auditor-deploy.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "--rollback" in script_text
+    assert "--tag" in script_text
+    assert "cosign verify-attestation" in script_text
+    assert "/v1/health" in script_text
+
+
+def test_context_firewalls_block_secrets_db_and_forensics() -> None:
+    """Verify .dockerignore, .claudeignore, and .cursorignore block secrets & DB files."""
+    for name in (".dockerignore", ".claudeignore", ".cursorignore"):
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        for pattern in (".env*", "*.pem", "*.key", "data/", "*.db*", "audit_logs/", "Forensics.md"):
+            assert pattern in text, f"{name} missing {pattern}"

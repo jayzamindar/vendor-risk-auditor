@@ -2,7 +2,7 @@
 # modular_prompt.md — Universal PromptOps, Refiner & Guided Autopilot Registry
 # ==============================================================================
 # Project: Vendor Risk Auditor (`vendor-risk-auditor`)
-# Standard: Enterprise AI Agent Blueprint v1.6.5
+# Standard: Enterprise AI Agent Blueprint v1.7.2
 # Purpose: Centralized, version-controlled registry for (1) Human-to-Architect
 #          Prompt Refinement, (2) Step-by-Step Guided Autopilot Progression,
 #          (3) Read-Only Forensic Audits (`Forensics.md`), (4) Mid-Build Change
@@ -33,6 +33,8 @@ Translate the user's plain-English business idea into a rigorous, hallucination-
 
 > **Trigger & Short-Trigger Parity:** When the user enters a short trigger such as `Execute Phase <N>` (instead of pasting the full 5-part handoff prompt), automatically load `modular_prompt.md` Section 2, `PROJECT_MAP.md`, and the active Phase `<N>` line range in `Enterprise_Blueprint.md` and execute the exact same disciplined workflow for `Vendor Risk Auditor` (`vendor-risk-auditor`).
 >
+> **Instant Start & Business Brief Review Trigger (`v1.6.6`):** When the user asks `"What is the first step?"`, `"What is the first prompt?"`, or `"Provide a prompt to start"`, inspect `docs/BUSINESS_BRIEF.md` and `BUILD_PROMPT.md` (read-only): trigger the Blank-Brief Guardrail if blank, or immediately output the exact copy-pasteable Phase -1 prompt from `BUILD_PROMPT.md`. When the user uploads/pastes `docs/BUSINESS_BRIEF.md` or says `"Review the business brief"`, immediately execute Phase -1 (`Task 0.0`) and **HALT** for `"APPROVED"`. Replying `"APPROVED"` auto-confirms all pre-checked `[x] Option B (Architect Recommended Default)` checkboxes and numeric defaults in `docs/Business_Brief_Questions.md` unless overridden. Optional **`Phase -1.5` / `AUDIT BRIEF` Gate (`[DEEP-REASONING TIER]`)**: run an adversarial red-team pass on `docs/BUSINESS_BRIEF.md` + `docs/Business_Brief_Questions.md` before `"APPROVED"` sign-off to surface domain-specific security/compliance blind spots (`Q6+`).
+>
 > **Instant Recovery Trigger (`Where did we leave off?` / `Resume`):** Whenever the user enters `"Where did we leave off?"` or `"Resume"`, inspect `Enterprise_Blueprint.md` (`[x]` vs. `[ ]` tasks), `AUDIT_REMEDIATION_LOG.md` (Sections 2 & 3), and `git status --short` / `git log -n 2`, then report in plain English: **(1) What is already completed**, **(2) Whether Phase -1 `[DOMAIN REFERENCE]` adaptation is finished or pending**, and **(3) The exact copy-pasteable 5-Part Fresh-Session Handoff Prompt to run next**.
 
 ~~~text
@@ -43,14 +45,14 @@ Act as a Principal AI Systems Architect, Lead SRE, and Staff Security Engineer e
 2. **4-Line Pre-Flight Invariant Echo & Additive-Only Guardrail:** Before writing code, emit a concise 4-line echo confirming:
    - Active Phase & Deliverable Scope (strictly additive by default; if an existing rule/step conflicts or is redundant, HALT with `⚠️ GOVERNANCE REMOVAL / CONFLICT GATE`, explain why and what replaces it, and wait for `"APPROVED"`)
    - Target Pydantic v2 (`extra="forbid", frozen=True`) / `ActionType` / API Contracts
-   - Applicable Security, Quarantine, Zero-Warning Python 3.13+ (`datetime.now(timezone.utc)`, never `datetime.utcnow()`, `encoding="utf-8"`), `MemoryService` (`tenant_id` isolation, `<untrusted_telemetry_data>` wrapping), optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks` SSRF & cycle-depth defense), `v1.6.5` Hybrid RRF (`UNGROUNDED_CITATION`), HITL checkpoint resume (`POST /v1/plans/{plan_id}/resume`), tenant-scoped semantic cache (`Risk >= 3` bypass), synthetic `local-demo-secret` / 32-char prod secret separation, & 2048MB RAM Invariants
+   - Applicable Security, Quarantine, Zero-Warning Python 3.13+ (`datetime.now(timezone.utc)`, never `datetime.utcnow()`, `encoding="utf-8"`), `MemoryService` (`tenant_id` isolation, `<untrusted_telemetry_data>` wrapping), optional A2A (`/.well-known/agent.json`, `/v1/a2a/tasks` SSRF & cycle-depth defense), `v1.6.5` Hybrid RRF (`UNGROUNDED_CITATION`), HITL checkpoint resume (`POST /v1/plans/{plan_id}/resume`), tenant-scoped semantic cache (`Risk >= 3` bypass), `v1.6.8`–`v1.7.2` 4 Packaging Guardrails + `release-container.yml` + `tests/test_deploy_manifests.py` + `rollback_tag` `sha256:` digest verification + `.dockerignore`/`.claudeignore`/`.cursorignore` firewalls + `check-env` preflight + SBOM/`cosign` provenance + dual-key `PLAN_SIGNING_SECRET_PREVIOUS` rotation + `tenancy_and_ledger.md` (`api_principals` / `decision_ledger`), synthetic `local-demo-secret` / 32-char prod secret separation, & 2048MB RAM Invariants
    - Verification Gate (`ruff check`, `ruff format --check src/ tests/`, `mypy`, `pytest -q` with 0 warnings, >=90% coverage, and `ScriptedAnswerLLM` / trajectory eval checks where applicable)
 3. **TDD Implementation:** Author or update `pytest` tests (and `ScriptedAnswerLLM` / trajectory assertions when testing multi-step agent flows or `skills/`) alongside production code. Enforce `encoding="utf-8"` on all file I/O, `datetime.now(timezone.utc)` (ban `datetime.utcnow()`), `asyncio_mode = "auto"` + `asyncio_default_fixture_loop_scope = "function"` in `pyproject.toml`, strict type hints, and zero placeholder stubs (`>=90%` test coverage, `0 warnings`).
 4. **Single Quiet Verification Command:** Run the combined quiet verification suite and confirm zero errors, `0 warnings`, and `>=90%` coverage:
    `ruff check src/ tests/ && ruff format --check src/ tests/ && mypy src/ && pytest -q --tb=short --cov=src/vendor_risk_auditor --cov-report=term:skip-covered --cov-fail-under=90`
 5. **Ledger, Map, `BUILD_PROMPT.md` & End-of-Phase Git Checkpoint:** Update `AUDIT_REMEDIATION_LOG.md` Section 3 (Build Token & Cost FinOps Ledger) with measured/estimated token usage, update `PROJECT_MAP.md` with newly created or modified modules and phase status, mark verified `[x]` checkboxes in `Enterprise_Blueprint.md`, and initialize (if missing) and **incrementally append** that phase's completed summary and next-phase 5-Part Handoff Prompt block to `BUILD_PROMPT.md` on disk (`encoding="utf-8"`, cross-referenced to `Enterprise_Blueprint.md` and `AUDIT_REMEDIATION_LOG.md`) before printing the prompt in chat. Unless the user explicitly requests holding commits, stage and commit (`git add . && git commit -m "feat(phase-<N>): <summary>"`) so the working tree is clean between fresh sessions. From Phase 7.2 onward, run `git push origin main && gh run list --limit 1` (or `gh run watch`) to verify remote GitHub Actions is `completed / success` before marking CI/CD tasks complete.
 6. **5-Part Fresh-Session Handoff Prompt:** End with a copy-pasteable 5-part handoff prompt for Phase <N+1>:
-   1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase <N+1> (Tasks <X.1–X.M>; `Enterprise_Blueprint.md` lines <start–end>).
+   1. **Role & Phase Scope:** Act as Principal AI Systems Architect. Execute Phase <N+1> (Tasks <X.1–X.M>; `Enterprise_Blueprint.md` lines <start–end>). `Recommended Model Tier:` `[BUILDER TIER]` (Phases 0–8, 10–11) or `[DEEP-REASONING TIER]` (Phase -1.5 Brief Audit, Phase 9 Security Hardening, Phase 12 Final Red-Team Audit).
    2. **Targeted Context Reads:** Read ONLY `PROJECT_MAP.md`, `docs/TRD.md` (lines <start–end>), and target files: `<file1>`, `<file2>`, `<file3>`.
    3. **Explicit Domain & Security Constraints:** Enforce active domain `ActionType` Enum allowlist, PII redaction, `CatalogNotFoundError`, canonical HMAC-SHA256 signing, 10MB body ceiling, `MemoryService` `tenant_id` isolation, optional A2A SSRF/cycle defense, `datetime.now(timezone.utc)`, and explicit `encoding="utf-8"`.
    4. **TDD & Verification Gate:** Create/update `tests/test_<module>.py`, then run:
@@ -115,14 +117,6 @@ Validate the extracted JSON object strictly against the Pydantic v2 contract (`e
 On any schema violation or parsing failure, cascade immediately to the Tertiary Deterministic Heuristics Engine.
 ~~~
 
-### 5c. Domain Runtime Modules (`prompts/modules/`)
-- `prompts/modules/SOC2.md` — SOC2 Type II recency (`<= 365 days`), bridge letter (`<= 90 days`), audit opinion floor, and negation-aware `CitationSpan` verification.
-- `prompts/modules/DPA_Legal.md` — HIPAA BAA for `PHI` and GDPR SCCs for cross-border `PII` (`Risk >= 3`).
-- `prompts/modules/Encryption_IAM.md` — `AES-256` at-rest + `TLS 1.2+` in-transit floor (`Risk >= 4`), deterministic IAM/DLP synthesis.
-- `prompts/modules/Subprocessor_CVE.md` — Unapproved/high-concentration 4th-party subprocessor quarantine (`Risk >= 4`) and `CatalogNotFoundError` fail-safe.
-- `prompts/modules/Guardrails_DLP.md` — Canonical `ActionType` Enum allowlist, rollback snapshot enforcement, and prompt-injection/citation quarantine.
-- `prompts/modules/MCP_Runbooks.md` — `vendor://` resource URIs and SQLite WAL HITL checkpoint resume (`POST /v1/plans/{plan_id}/resume`).
-
 ---
 
 ## 6. Cross-Model Adversarial Red-Team Audit Prompt (Phase 12)
@@ -132,4 +126,18 @@ Act as an Adversarial Principal Security Engineer and Lead SRE.
 Review the exported schemas, prompt templates, guardrail modules, and documentation for `Vendor Risk Auditor` (`vendor-risk-auditor`).
 Identify subtle race conditions, silent failure modes, prompt injection bypasses, Unicode homoglyph escapes, edge-case arithmetic bugs, or cost/memory traps within the 2048MB RAM ceiling.
 Every confirmed finding must be converted into an automated regression test in `tests/` before deployment.
+~~~
+
+---
+
+## 7. Template Evolution & Modularization Protocol (`Enhance Template: <plain-English idea>`)
+
+> **Trigger:** When upgrading the master template itself (`Enhance Template: <plain-English idea>` or `Enhance Template: implement issue #<N>`), follow this 4-stage additive-only workflow.
+
+~~~text
+Act as a Principal AI Systems Architect & Lead SRE. Execute the 4-stage `Enhance Template:` protocol:
+1. **Architect Critique & Bloat Check:** Evaluate operational need vs. complexity, check `GEMINI.md` (< 380 soft / < 420 hard) and `Enterprise_Blueprint.md` (< 440 soft / < 480 hard) line counts, and **HALT** for `"APPROVED"` before editing any files.
+2. **Tier-2 Modular Routing Rule:** If `GEMINI.md >= 380` lines or `Enterprise_Blueprint.md >= 440` lines, extract detailed rules into `governance/modules/<topic>.md` and leave only a 1-line index pointer in `GEMINI.md` + `PROJECT_MAP.md`.
+3. **6-File Cross-Propagation & `README.md` Capabilities Sync:** Sync triggers across `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `modular_prompt.md`, `PROJECT_MAP.md`, and `init_project.py`, and **always update `README.md` `Complete Template Capabilities & Enterprise Features (1–N)`** so the numbered list and `(1–N)` heading stay 100% synchronized with every new template capability.
+4. **Verification Gate:** Run `python init_project.py --check-template` before committing.
 ~~~

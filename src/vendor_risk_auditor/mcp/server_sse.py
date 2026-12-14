@@ -8,6 +8,8 @@ import json
 import logging
 import re
 import signal
+import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from typing import Any
@@ -20,7 +22,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from vendor_risk_auditor.config import Settings
 from vendor_risk_auditor.ledger.store import AuditLedgerStore
 from vendor_risk_auditor.mcp.a2a import A2ATaskRequest, build_agent_card, verify_a2a_task
-from vendor_risk_auditor.mcp.protocol import dispatch_jsonrpc, jsonrpc_error
+from vendor_risk_auditor.mcp.protocol import (
+    dispatch_jsonrpc,
+    dispatch_jsonrpc_batch,
+    jsonrpc_error,
+)
 from vendor_risk_auditor.models.audit import PrincipalRecord
 from vendor_risk_auditor.models.telemetry import normalize_nfkc
 from vendor_risk_auditor.reasoner.resilience import get_process_rss_mb
@@ -178,16 +184,16 @@ def create_app(
 ) -> FastAPI:
     """Create configured FastAPI application for MCP SSE, A2A, and health endpoints."""
     cfg = settings or Settings()
+    default_store = ledger_store or AuditLedgerStore(
+        db_path=cfg.db_path,
+        audit_log_dir=cfg.audit_log_dir,
+        filelock_timeout_sec=cfg.filelock_timeout_sec,
+        signing_secret=cfg.plan_signing_secret,
+        previous_signing_secret=cfg.plan_signing_secret_previous,
+    )
 
     def _get_store() -> AuditLedgerStore:
-        if ledger_store is not None:
-            return ledger_store
-        return AuditLedgerStore(
-            db_path=cfg.db_path,
-            audit_log_dir=cfg.audit_log_dir,
-            filelock_timeout_sec=cfg.filelock_timeout_sec,
-            signing_secret=cfg.plan_signing_secret,
-        )
+        return default_store
 
     shutdown_event = asyncio.Event()
     active_sse_streams: set[str] = set()
@@ -207,10 +213,10 @@ def create_app(
             yield
         finally:
             shutdown_event.set()
-            for _ in range(10):
-                if not active_sse_streams:
-                    break
-                await asyncio.sleep(0.05)
+            deadline = time.monotonic() + cfg.sse_drain_timeout_sec
+            while active_sse_streams and time.monotonic() < deadline:
+                await asyncio.sleep(0.1)
+            active_sse_streams.clear()
             await asyncio.to_thread(_get_store().wal_checkpoint_truncate)
 
     app = FastAPI(title="Vendor Risk Auditor MCP Gateway", version="0.1.0", lifespan=lifespan)
@@ -264,7 +270,7 @@ def create_app(
         store = _get_store()
         await _resolve_http_principal(cfg, store, x_principal_key)
 
-        stream_id = f"sse-{len(active_sse_streams) + 1}"
+        stream_id = f"sse-{uuid.uuid4().hex}"
 
         async def _event_generator() -> AsyncIterator[str]:
             active_sse_streams.add(stream_id)
@@ -306,6 +312,22 @@ def create_app(
                 jsonrpc_error(None, -32700, f"Parse error: {exc}"),
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
+
+        if isinstance(payload, list):
+            batch_response = await asyncio.to_thread(
+                dispatch_jsonrpc_batch,
+                payload,
+                settings=cfg,
+                store=store,
+                principal=principal,
+                max_batch_size=cfg.max_jsonrpc_batch_size,
+            )
+            batch_status = (
+                status.HTTP_400_BAD_REQUEST
+                if isinstance(batch_response, dict) and "error" in batch_response
+                else status.HTTP_200_OK
+            )
+            return JSONResponse(batch_response, status_code=batch_status)
 
         if not isinstance(payload, dict):
             return JSONResponse(
@@ -352,6 +374,7 @@ def create_app(
         ok, err_status, err_reason = verify_a2a_task(
             task,
             signing_secret=cfg.plan_signing_secret,
+            previous_signing_secret=cfg.plan_signing_secret_previous,
             is_production=(cfg.environment == "production"),
         )
         if not ok:

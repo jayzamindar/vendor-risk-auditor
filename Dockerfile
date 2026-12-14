@@ -48,6 +48,6 @@ USER 10001:10001
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)"]
+    CMD ["python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=3).status == 200 else 1)"]
 
-CMD ["uvicorn", "vendor_risk_auditor.mcp.server_sse:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "vendor-risk-auditor check-env && exec uvicorn vendor_risk_auditor.mcp.server_sse:create_app --factory --host 0.0.0.0 --port ${PORT:-8080}"]

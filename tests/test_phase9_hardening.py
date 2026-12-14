@@ -662,3 +662,109 @@ def test_9_21_sensitive_query_param_filter() -> None:
     access_logger = logging.getLogger("uvicorn.access")
     create_app(Settings())
     assert any(isinstance(f, SensitiveQueryParamFilter) for f in access_logger.filters)
+
+
+def test_cli_check_env_rejects_weak_secrets_and_future_schema(tmp_path: Path) -> None:
+    """Verify vendor-risk-auditor check-env rejects weak prod secrets and future schemas."""
+    import sqlite3
+
+    from click.testing import CliRunner
+
+    from vendor_risk_auditor.cli import main
+
+    runner = CliRunner()
+    db_path = tmp_path / "check_env.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA user_version = 99;")
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Future PRAGMA user_version > _SCHEMA_VERSION fails closed
+    res_future = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "development",
+            "DB_PATH": str(db_path),
+        },
+    )
+    assert res_future.exit_code != 0
+    assert "user_version=99" in res_future.output
+
+    # Weak <32-char secret in production fails closed
+    res_weak = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "short-key",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(tmp_path / "missing.db"),
+        },
+    )
+    assert res_weak.exit_code != 0
+    assert "32 characters" in res_weak.output
+
+    # Valid >=32-char prod secrets pass
+    res_ok = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "prod-mcp-api-key-32-chars-min-00001",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(tmp_path / "missing.db"),
+        },
+    )
+    assert res_ok.exit_code == 0
+    assert "check-env passed" in res_ok.output
+
+    # Previous signing secret active + initialized DB with user_version=0 & 0 principals
+    zero_db = tmp_path / "zero.db"
+    conn2 = sqlite3.connect(zero_db)
+    try:
+        conn2.execute("CREATE TABLE api_principals (principal_id TEXT, revoked_at_ms INTEGER)")
+        conn2.execute("PRAGMA user_version = 0;")
+        conn2.commit()
+    finally:
+        conn2.close()
+
+    res_rot = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "prod-mcp-api-key-32-chars-min-00001",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "PLAN_SIGNING_SECRET_PREVIOUS": "prod-prev-secret-32-chars-min-00002",
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(zero_db),
+        },
+    )
+    assert res_rot.exit_code == 0
+    assert "PLAN_SIGNING_SECRET_PREVIOUS is active" in res_rot.output
+    assert "user_version=0" in res_rot.output
+    assert "No active api_principals" in res_rot.output
+
+    # Identical previous and current signing secret fails closed
+    res_same = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "prod-mcp-api-key-32-chars-min-00001",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "PLAN_SIGNING_SECRET_PREVIOUS": "prod-secret-32-chars-minimum-000001",
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(zero_db),
+        },
+    )
+    assert res_same.exit_code != 0

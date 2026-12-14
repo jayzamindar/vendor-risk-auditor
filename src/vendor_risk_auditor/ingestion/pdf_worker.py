@@ -9,8 +9,10 @@ import io
 import multiprocessing
 import os
 import re
+import signal
 import threading
 import unicodedata
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,18 @@ _FORBIDDEN_PDF_TOKENS = (
 )
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _DEFAULT_WORKER_SEMAPHORE = threading.Semaphore(2)
+_ASYNC_SEMAPHORE_LOCK = threading.Lock()
+_ASYNC_WORKER_SEMAPHORES: dict[int, threading.Semaphore] = {}
+
+
+def _get_shared_worker_semaphore(max_concurrent_workers: int) -> threading.Semaphore:
+    bounded = max(1, max_concurrent_workers)
+    with _ASYNC_SEMAPHORE_LOCK:
+        sem = _ASYNC_WORKER_SEMAPHORES.get(bounded)
+        if sem is None:
+            sem = threading.Semaphore(bounded)
+            _ASYNC_WORKER_SEMAPHORES[bounded] = sem
+        return sem
 
 
 class PdfPageChunk(BaseModel):
@@ -141,6 +155,11 @@ def _pdf_worker_entrypoint(
 ) -> None:
     """Child-process entrypoint executed via multiprocessing 'spawn'."""
     try:
+        if os.name == "posix":
+            setsid_fn = getattr(os, "setsid", None)
+            if callable(setsid_fn):
+                with suppress(OSError):
+                    setsid_fn()
         _configure_posix_memory_limit(max_memory_mb)
         _enforce_rss_ceiling(max_memory_mb)
 
@@ -262,9 +281,20 @@ def extract_pdf_isolated(
         proc.join(timeout=timeout_sec)
 
         if proc.is_alive():
+            if os.name == "posix" and proc.pid is not None:
+                killpg_fn = getattr(os, "killpg", None)
+                if callable(killpg_fn):
+                    with suppress(ProcessLookupError, PermissionError, OSError):
+                        killpg_fn(proc.pid, signal.SIGTERM)
             proc.terminate()
             proc.join(timeout=2.0)
             if proc.is_alive():
+                if os.name == "posix" and proc.pid is not None:
+                    killpg_fn = getattr(os, "killpg", None)
+                    sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+                    if callable(killpg_fn):
+                        with suppress(ProcessLookupError, PermissionError, OSError):
+                            killpg_fn(proc.pid, sigkill)
                 proc.kill()
                 proc.join(timeout=1.0)
             return PdfExtractionResult(
@@ -309,7 +339,7 @@ async def extract_pdf_isolated_async(
     max_concurrent_workers: int = 2,
 ) -> PdfExtractionResult:
     """Async wrapper offloading isolated PDF worker execution to a worker thread."""
-    sem = threading.Semaphore(max_concurrent_workers)
+    sem = _get_shared_worker_semaphore(max_concurrent_workers)
     return await asyncio.to_thread(
         extract_pdf_isolated,
         pdf_bytes,

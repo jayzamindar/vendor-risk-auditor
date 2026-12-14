@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vendor-risk-auditor"
-version = "0.1.0"
+version = "1.0.1"
 description = "Enterprise Vendor Risk & TPRM Auditor with isolated pypdf ingestion, hybrid FTS5+numpy RAG, deterministic guardrails, and dual-transport MCP."
 readme = "README.md"
 requires-python = ">=3.13"

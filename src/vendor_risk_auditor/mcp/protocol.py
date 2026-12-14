@@ -458,3 +458,31 @@ def dispatch_jsonrpc(
         return jsonrpc_error(req_id, -32601, f"Unknown tool: {tool_name}")
 
     return jsonrpc_error(req_id, -32601, f"Method not found: {method}")
+
+
+def dispatch_jsonrpc_batch(
+    payload: list[Any],
+    *,
+    settings: Settings,
+    store: AuditLedgerStore,
+    principal: PrincipalRecord | None = None,
+    max_batch_size: int = 10,
+) -> list[dict[str, Any]] | dict[str, Any]:
+    """Dispatch a bounded JSON-RPC 2.0 batch array enforcing MAX_JSONRPC_BATCH_SIZE."""
+    if not payload:
+        return jsonrpc_error(None, -32600, "Empty JSON-RPC batch request.")
+    if len(payload) > max_batch_size:
+        return jsonrpc_error(
+            None,
+            -32600,
+            f"JSON-RPC batch size {len(payload)} exceeds ceiling {max_batch_size}.",
+        )
+    responses: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            responses.append(jsonrpc_error(None, -32600, "Invalid JSON-RPC request object."))
+        else:
+            responses.append(
+                dispatch_jsonrpc(item, settings=settings, store=store, principal=principal)
+            )
+    return responses

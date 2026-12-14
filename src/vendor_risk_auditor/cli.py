@@ -2,22 +2,99 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import click
 import uvicorn
 
-from vendor_risk_auditor.config import Settings
+from vendor_risk_auditor.config import Settings, validate_secret_entropy
 from vendor_risk_auditor.heuristics.engine import HeuristicEngine
-from vendor_risk_auditor.ledger.store import AuditLedgerStore
+from vendor_risk_auditor.ledger.store import _SCHEMA_VERSION, AuditLedgerStore
 from vendor_risk_auditor.mcp.server_sse import create_app
 from vendor_risk_auditor.mcp.server_stdio import run_stdio_loop
 from vendor_risk_auditor.models.telemetry import VendorSecurityPacket
 
 
+def run_env_preflight(settings: Settings) -> list[str]:
+    """Validate runtime secrets, rotation window, principals, and DB schema version."""
+    warnings: list[str] = []
+    if settings.environment == "production":
+        validate_secret_entropy("MCP_API_KEY", settings.mcp_api_key)
+        validate_secret_entropy("PLAN_SIGNING_SECRET", settings.plan_signing_secret)
+        validate_secret_entropy(
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET",
+            settings.vendor_risk_auditor_webhook_secret,
+        )
+        if settings.plan_signing_secret_previous:
+            validate_secret_entropy(
+                "PLAN_SIGNING_SECRET_PREVIOUS",
+                settings.plan_signing_secret_previous,
+            )
+            if settings.plan_signing_secret_previous == settings.plan_signing_secret:
+                raise RuntimeError(
+                    "Fail-closed preflight error: PLAN_SIGNING_SECRET_PREVIOUS must differ "
+                    "from PLAN_SIGNING_SECRET."
+                )
+            warnings.append(
+                "PLAN_SIGNING_SECRET_PREVIOUS is active; retire within "
+                f"{settings.plan_signing_rotation_max_age_hours}h."
+            )
+
+    if settings.db_path.exists():
+        conn = sqlite3.connect(settings.db_path, timeout=5.0)
+        try:
+            row = conn.execute("PRAGMA user_version;").fetchone()
+            user_version = int(row[0]) if row else 0
+            if user_version > _SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Fail-closed preflight error: DB PRAGMA user_version={user_version} "
+                    f"exceeds supported {_SCHEMA_VERSION}."
+                )
+            if user_version == 0:
+                warnings.append("Database PRAGMA user_version=0 (migration required on boot).")
+            if (
+                settings.environment == "production"
+                and settings.require_auth
+                and not settings.allow_shared_mcp_key_fallback
+            ):
+                tbl = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='api_principals'"
+                ).fetchone()
+                if tbl is not None:
+                    cnt_row = conn.execute(
+                        "SELECT COUNT(*) FROM api_principals WHERE revoked_at_ms IS NULL"
+                    ).fetchone()
+                    if int(cnt_row[0]) < 1:
+                        warnings.append(
+                            "No active api_principals rows found; ensure bootstrap principal "
+                            "is provisioned."
+                        )
+        finally:
+            conn.close()
+    else:
+        warnings.append(f"Database file {settings.db_path} will be initialized on boot.")
+    return warnings
+
+
 @click.group()
 def main() -> None:
     """Vendor Risk Auditor CLI."""
+
+
+@main.command("check-env")
+def check_env_command() -> None:
+    """Run zero-trust preflight checks for secrets, rotation, and DB compatibility."""
+    try:
+        settings = Settings()
+        warnings = run_env_preflight(settings)
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for warning in warnings:
+        click.echo(f"WARNING: {warning}", err=True)
+    click.echo(
+        f"check-env passed (environment={settings.environment}, schema_max={_SCHEMA_VERSION})."
+    )
 
 
 @main.command("audit")

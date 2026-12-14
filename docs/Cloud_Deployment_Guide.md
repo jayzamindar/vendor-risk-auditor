@@ -15,7 +15,7 @@
 | Root Filesystem | `readOnlyRootFilesystem: true` (`/tmp` `noexec,nosuid,size=64m`) | [`docker-compose.prod.yml`](../docker-compose.prod.yml), [`deploy/SERVERLESS_BLUEPRINT.md`](../deploy/SERVERLESS_BLUEPRINT.md) |
 | Linux Capabilities | `cap_drop: ["ALL"]`, `allowPrivilegeEscalation: false` | [`deploy/aws-ecs-task-definition.json`](../deploy/aws-ecs-task-definition.json), [`deploy/azure-container-app.yaml`](../deploy/azure-container-app.yaml) |
 | Memory Ceiling | `2048MB` (`2048Mi` / `2Gi`; `1750MB` RAM watchdog) | [`GEMINI.md`](../GEMINI.md), [`docker-compose.prod.yml`](../docker-compose.prod.yml) |
-| Isolated PDF Worker | `512MB` `RLIMIT_AS`, max `2` workers, `30s` timeout, `500` pages, `2M` chars | [`.env.example`](../.env.example), [`PROJECT_MAP.md`](../PROJECT_MAP.md) |
+| Isolated PDF Worker | `512MB` `RLIMIT_DATA` + physical RSS, max `2` workers, `30s` timeout (`os.killpg`), `500` pages, `2M` chars | [`.env.example`](../.env.example), [`PROJECT_MAP.md`](../PROJECT_MAP.md) |
 | Incoming Body Cap | `10MB` (`MAX_PAYLOAD_SIZE_BYTES=10485760`, HTTP `413` / `-32600`) | [`deploy/aws-ecs-task-definition.json`](../deploy/aws-ecs-task-definition.json), [`GEMINI.md`](../GEMINI.md) |
 | Probes | `GET /v1/health` (liveness), `GET /v1/ready` (readiness) on port `8080` | [`deploy/azure-container-app.yaml`](../deploy/azure-container-app.yaml) |
 | Audit Retention | `DECISION_LEDGER_RETENTION_DAYS=2555` (7-year SQLite WAL) + `30d`/`500MB` JSONL | [`.env.example`](../.env.example), [`GEMINI.md`](../GEMINI.md) |
@@ -86,7 +86,8 @@ When `ENVIRONMENT=production` and `REQUIRE_AUTH=true`, [`src/vendor_risk_auditor
 
 ### Secret Rotation Protocol
 1. **API & Webhook Keys (`MCP_API_KEY`, `VENDOR_RISK_AUDITOR_WEBHOOK_SECRET`, LLM keys):** Update the secret version in AWS Secrets Manager / Azure Key Vault / GCP Secret Manager and trigger a rolling single-replica replacement.
-2. **`PLAN_SIGNING_SECRET`:** Because `decision_ledger` rows store `entry_hmac = HMAC-SHA256(PLAN_SIGNING_SECRET, "ledger-v1:" || entry_hash)`, rotate `PLAN_SIGNING_SECRET` only during a planned maintenance window after exporting and archiving the prior chain-head anchor from `audit_logs/audit-YYYY-MM-DD.jsonl`, or retain the previous key in your KMS archive for historical audit verification.
+2. **`PLAN_SIGNING_SECRET` (Zero-Downtime Dual-Key Rotation):** Set `PLAN_SIGNING_SECRET_PREVIOUS` to the retiring key alongside the new `PLAN_SIGNING_SECRET` during a `>= 300s` (max `24h`) rotation window (`PLAN_SIGNING_ROTATION_MAX_AGE_HOURS=24`), run `vendor-risk-auditor check-env`, and deploy. `decision_ledger` rows store `hmac_key_id` + unkeyed `entry_hash` so retiring `PLAN_SIGNING_SECRET_PREVIOUS` never triggers `LEDGER_INTEGRITY_VIOLATION` on historical rows.
+3. **1-Click Verified Rollback:** Use `.github/workflows/release-container.yml` (`action=rollback`, `rollback_tag=vX.Y.Z`) or `./deploy/vendor-risk-auditor-deploy.sh --rollback --tag vX.Y.Z` to resolve the immutable `@sha256:` digest, verify Sigstore `cosign` OIDC attestation, and assert `/v1/health` HTTP `200`.
 
 ---
 

@@ -36,7 +36,7 @@
   "containerDefinitions": [
     {
       "name": "vendor-risk-auditor",
-      "image": "<ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/vendor-risk-auditor:latest",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/vendor-risk-auditor@sha256:0000000000000000000000000000000000000000000000000000000000000000",
       "essential": true,
       "user": "10001:10001",
       "readonlyRootFilesystem": true,

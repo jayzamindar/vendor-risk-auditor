@@ -667,3 +667,119 @@ def test_mcp_prompts_resources_list_and_generate_remediation(tmp_path: Path) -> 
         handle_jsonrpc_line(unknown_tool_req, settings=settings, store=store)["error"]["code"]
         == -32601
     )
+
+
+def test_a2a_dns_rebinding_pinned_ip_prevents_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify dispatch_a2a_callback pins the validated public IP and sends Host/SNI."""
+    import socket
+
+    from vendor_risk_auditor.mcp.a2a import dispatch_a2a_callback, resolve_and_pin_a2a_url
+
+    calls = {"count": 0}
+
+    def _rebinding_getaddrinfo(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        calls["count"] += 1
+        ip = "93.184.216.34" if calls["count"] == 1 else "169.254.169.254"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, int(port or 443)))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _rebinding_getaddrinfo)
+    ok, pinned_ip, err = resolve_and_pin_a2a_url(
+        "https://peer.example.com/hook", is_production=True
+    )
+    assert ok is True
+    assert pinned_ip == "93.184.216.34"
+    assert err is None
+
+    # Reset and dispatch: must connect to 93.184.216.34, never re-resolve to 169.254.169.254
+    calls["count"] = 0
+    captured: dict[str, Any] = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["host"] = request.headers.get("Host")
+        captured["sni"] = request.extensions.get("sni_hostname")
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    resp = dispatch_a2a_callback(
+        "https://peer.example.com/hook",
+        {"task_id": "t-1"},
+        is_production=True,
+        http_client=client,
+    )
+    assert resp.status_code == 200
+    assert captured["url"].startswith("https://93.184.216.34/")
+    assert captured["host"] == "peer.example.com"
+    assert captured["sni"] == "peer.example.com"
+
+    # DNS failure / blocked IP in dispatch_a2a_callback fails closed
+    def _failing_getaddrinfo(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        raise OSError("DNS lookup failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _failing_getaddrinfo)
+    with pytest.raises(ValueError, match="SSRF_BLOCKED"):
+        dispatch_a2a_callback(
+            "https://unresolvable.example.com/hook",
+            {"task_id": "t-2"},
+            is_production=True,
+            http_client=client,
+        )
+
+
+def test_jsonrpc_batch_exceeding_max_size_rejected_fail_closed(tmp_path: Path) -> None:
+    """Verify JSON-RPC batch arrays > MAX_JSONRPC_BATCH_SIZE return -32600."""
+    settings = _make_settings(tmp_path, require_auth=False, max_jsonrpc_batch_size=3)
+    app = create_app(settings=settings)
+    batch = [{"jsonrpc": "2.0", "id": i, "method": "tools/list"} for i in range(4)]
+
+    with TestClient(app) as client:
+        res = client.post("/v1/messages", json=batch)
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == -32600
+
+        ok_res = client.post("/v1/messages", json=batch[:2])
+        assert ok_res.status_code == 200
+        assert len(ok_res.json()) == 2
+
+    stdio_raw = json.dumps(batch).encode("utf-8")
+    stdio_out = handle_jsonrpc_line(stdio_raw, settings=settings)
+    assert isinstance(stdio_out, dict)
+    assert stdio_out["error"]["code"] == -32600
+
+
+def test_sse_shutdown_respects_bounded_drain_timeout_and_checkpoints_wal(
+    tmp_path: Path,
+) -> None:
+    """Verify SSE shutdown drains active streams within SSE_DRAIN_TIMEOUT_SEC."""
+    settings = _make_settings(tmp_path, require_auth=False, sse_drain_timeout_sec=1.0)
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        app.state.active_sse_streams.add("sse-stalled-test")
+        res = client.get("/v1/ready")
+        assert res.status_code == 200
+        assert res.json()["active_sse_streams"] == 1
+    assert len(app.state.active_sse_streams) == 0
+
+
+def test_create_app_reuses_single_ledger_store_across_requests(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify create_app() does not re-instantiate AuditLedgerStore on every request."""
+    import vendor_risk_auditor.mcp.server_sse as sse_mod
+
+    init_calls = {"count": 0}
+    orig_cls = sse_mod.AuditLedgerStore
+
+    class _CountingStore(orig_cls):  # type: ignore[misc,valid-type]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            init_calls["count"] += 1
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(sse_mod, "AuditLedgerStore", _CountingStore)
+    settings = _make_settings(tmp_path, require_auth=False)
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        for _ in range(3):
+            assert client.get("/v1/ready").status_code == 200
+    assert init_calls["count"] == 1

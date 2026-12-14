@@ -103,7 +103,7 @@ def test_schema_migration_wal_mvcc_and_checkpoints(tmp_path: Path) -> None:
         conn.close()
 
     assert str(mode).lower() == "wal"
-    assert int(version) == 3
+    assert int(version) == 4
     assert {
         "audit_plans",
         "decision_ledger",
@@ -401,3 +401,78 @@ def test_observability_trace_span_and_shutdown() -> None:
     otel.shutdown()
     otel.shutdown()  # idempotent
     assert otel.is_shutdown is True
+
+
+def test_dual_key_rotation_and_retired_previous_key_preserves_ledger_chain(
+    tmp_path: Path,
+) -> None:
+    """Verify PLAN_SIGNING_SECRET rotation + hmac_key_id preserves historical chain."""
+    from vendor_risk_auditor.guardrails.quarantine import GuardrailEngine, verify_plan_signature
+
+    secret_v1 = "secret-v1-key-32-chars-minimum-0001"
+    secret_v2 = "secret-v2-key-32-chars-minimum-0002"
+    db_path = tmp_path / "ledger.db"
+    log_dir = tmp_path / "audit_logs"
+
+    store_v1 = AuditLedgerStore(db_path=db_path, audit_log_dir=log_dir, signing_secret=secret_v1)
+    engine_v1 = GuardrailEngine(signing_secret=secret_v1)
+    plan_v1 = engine_v1.build_validated_plan(
+        vendor_id="vendor-rot-1",
+        tenant_id="tenant-alpha",
+        requester_id="req-1",
+        action_type="APPROVE_VENDOR_STANDARD",
+        risk_score=2,
+        rationale="Initial v1 key plan.",
+        mitigations=("Standard monitoring",),
+    )
+    store_v1.record_plan(plan_v1)
+
+    # Rotate to secret_v2 with secret_v1 as previous_signing_secret
+    store_v2 = AuditLedgerStore(
+        db_path=db_path,
+        audit_log_dir=log_dir,
+        signing_secret=secret_v2,
+        previous_signing_secret=secret_v1,
+    )
+    ok_chain, err_chain = store_v2.verify_decision_ledger_chain()
+    assert ok_chain is True
+    assert err_chain is None
+
+    ok_sig, sig_err = verify_plan_signature(
+        plan_v1,
+        secret_v2,
+        previous_signing_secret=secret_v1,
+    )
+    assert ok_sig is True
+    assert sig_err is None
+
+    # Retire secret_v1: key-epoch hmac_key_id + entry_hash still verify cleanly!
+    store_v2_retired = AuditLedgerStore(
+        db_path=db_path,
+        audit_log_dir=log_dir,
+        signing_secret=secret_v2,
+        previous_signing_secret="",
+    )
+    ok_retired, err_retired = store_v2_retired.verify_decision_ledger_chain()
+    assert ok_retired is True
+    assert err_retired is None
+
+
+def test_ledger_store_fails_closed_on_unsupported_future_schema_version(
+    tmp_path: Path,
+) -> None:
+    """Reject PRAGMA user_version > _SCHEMA_VERSION fail-closed."""
+    db_path = tmp_path / "future.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA user_version = 99;")
+        conn.commit()
+    finally:
+        conn.close()
+
+    with pytest.raises(RuntimeError, match="Unsupported future DB schema version 99"):
+        AuditLedgerStore(
+            db_path=db_path,
+            audit_log_dir=tmp_path / "audit_logs",
+            signing_secret="secret-32-chars-minimum-00000001",
+        )

@@ -9,7 +9,12 @@ from typing import Any, BinaryIO
 
 from vendor_risk_auditor.config import Settings
 from vendor_risk_auditor.ledger.store import AuditLedgerStore
-from vendor_risk_auditor.mcp.protocol import PROTOCOL_VERSION, dispatch_jsonrpc, jsonrpc_error
+from vendor_risk_auditor.mcp.protocol import (
+    PROTOCOL_VERSION,
+    dispatch_jsonrpc,
+    dispatch_jsonrpc_batch,
+    jsonrpc_error,
+)
 
 MAX_PAYLOAD_SIZE_BYTES = 10_485_760
 _READ_CHUNK_BYTES = 4096
@@ -44,7 +49,7 @@ def handle_jsonrpc_line(
     raw_line: bytes,
     settings: Settings | None = None,
     store: AuditLedgerStore | None = None,
-) -> dict[str, Any]:
+) -> dict[str, Any] | list[dict[str, Any]]:
     """Process a single raw-byte JSON-RPC 2.0 frame enforcing 10MB ceiling."""
     cfg = settings or Settings()
     if len(raw_line) > cfg.max_payload_size_bytes:
@@ -56,15 +61,25 @@ def handle_jsonrpc_line(
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         return jsonrpc_error(None, -32700, f"Parse error: {exc}")
 
-    if not isinstance(payload, dict):
-        return jsonrpc_error(None, -32600, "Invalid JSON-RPC request object.")
-
     effective_store = store or AuditLedgerStore(
         db_path=cfg.db_path,
         audit_log_dir=cfg.audit_log_dir,
         filelock_timeout_sec=cfg.filelock_timeout_sec,
         signing_secret=cfg.plan_signing_secret,
+        previous_signing_secret=cfg.plan_signing_secret_previous,
     )
+
+    if isinstance(payload, list):
+        return dispatch_jsonrpc_batch(
+            payload,
+            settings=cfg,
+            store=effective_store,
+            max_batch_size=cfg.max_jsonrpc_batch_size,
+        )
+
+    if not isinstance(payload, dict):
+        return jsonrpc_error(None, -32600, "Invalid JSON-RPC request object.")
+
     return dispatch_jsonrpc(payload, settings=cfg, store=effective_store)
 
 
@@ -83,6 +98,7 @@ def run_stdio_loop(
         audit_log_dir=cfg.audit_log_dir,
         filelock_timeout_sec=cfg.filelock_timeout_sec,
         signing_secret=cfg.plan_signing_secret,
+        previous_signing_secret=cfg.plan_signing_secret_previous,
     )
 
     try:
@@ -91,7 +107,9 @@ def run_stdio_loop(
             if raw_line is None:
                 break
             if oversized:
-                response = jsonrpc_error(None, -32600, "Payload exceeds 10MB ceiling.")
+                response: dict[str, Any] | list[dict[str, Any]] = jsonrpc_error(
+                    None, -32600, "Payload exceeds 10MB ceiling."
+                )
             else:
                 if not raw_line.strip():
                     continue
