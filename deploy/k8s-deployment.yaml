@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vendor-risk-auditor
+  labels:
+    app: vendor-risk-auditor
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vendor-risk-auditor
+  template:
+    metadata:
+      labels:
+        app: vendor-risk-auditor
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vendor-risk-auditor
+          image: ghcr.io/jayzamindar/vendor-risk-auditor@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "2048Mi"
+          env:
+            - name: ENVIRONMENT
+              value: "production"
+            - name: REQUIRE_AUTH
+              value: "true"
+            - name: DB_PATH
+              value: "/app/data/vendor_ledger.db"
+            - name: AUDIT_LOG_DIR
+              value: "/app/audit_logs"
+            - name: DECISION_LEDGER_RETENTION_DAYS
+              value: "2555"
+            - name: PORT
+              value: "8080"
+            - name: MCP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-secrets
+                  key: MCP_API_KEY
+            - name: PLAN_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-secrets
+                  key: PLAN_SIGNING_SECRET
+            - name: VENDOR_RISK_AUDITOR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: vendor-risk-auditor-secrets
+                  key: VENDOR_RISK_AUDITOR_WEBHOOK_SECRET
+          volumeMounts:
+            - name: tmp-ephemeral
+              mountPath: /tmp
+            - name: vendor-data
+              mountPath: /app/data
+            - name: vendor-audit-logs
+              mountPath: /app/audit_logs
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: tmp-ephemeral
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        - name: vendor-data
+          emptyDir: {}
+        - name: vendor-audit-logs
+          emptyDir: {}

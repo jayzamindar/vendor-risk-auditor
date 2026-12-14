@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     plan_signing_secret: str = ""
     plan_signing_secret_previous: str = ""
     plan_signing_rotation_max_age_hours: int = Field(default=24, ge=1)
+    plan_signing_rotation_started_at: str = ""
     allow_shared_mcp_key_fallback: bool = False
     vendor_risk_auditor_webhook_secret: str = ""
 

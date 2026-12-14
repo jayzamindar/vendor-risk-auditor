@@ -3,7 +3,7 @@
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=github-actions&logoColor=white)](.github/workflows/ci.yml)
 [![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Coverage >=90%](https://img.shields.io/badge/Coverage-%E2%89%A590%25-2EA44F)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 [![Release](https://img.shields.io/badge/Release-v1.0.0-blue)](Enterprise_Blueprint.md)
 
 > **Vendor Risk Auditor eliminates unverified AI execution risks by pairing constrained LLM reasoning with deterministic guardrails, cryptographic HMAC-SHA256 plan sealing, and offline heuristic fallbacks inside a 2048MB container.**
@@ -307,6 +307,8 @@ flowchart TD
 - [Manual Testing & Live Data Guide](docs/MANUAL_TESTING_GUIDE.md) — Copy-pasteable PowerShell/Bash commands, sample JSON payloads, and end-to-end live walkthroughs.
 
 #### Governance, Study Guides, Evals & Audit Logs
+- [Packaging & Release Module (`governance/modules/packaging_and_release.md`)](governance/modules/packaging_and_release.md) — Tier-2 supply-chain CI/CD, `@sha256:` pinning, `check-env`, & 1-click rollback runbook.
+- [Tenancy & Ledger Module (`governance/modules/tenancy_and_ledger.md`)](governance/modules/tenancy_and_ledger.md) — Tier-2 `api_principals` (`X-Principal-Key`) tenancy & atomic hash-chained `decision_ledger`.
 - [Master Engineering Handbook (`GEMINI.md`)](GEMINI.md) — Non-negotiable security invariants and engineering standards.
 - [Master Production Blueprint (`Enterprise_Blueprint.md`)](Enterprise_Blueprint.md) — Phase-by-phase build checklist and Definition of Done.
 - [Executive Study Cheatsheet (`CHEATSHEET.md`)](CHEATSHEET.md) — 45-second screen-share hook, quick-recall table, trade-offs, and 15 Principal AI Architect Q&As.
@@ -356,7 +358,7 @@ vendor-risk-auditor --help
 vendor-risk-auditor serve --transport sse --port 8080
 ```
 
-For production containerization (CIS non-root `python:3.13-slim` + `HEALTHCHECK`) and multi-cloud deployment (`Standard Enterprise Cloud (AWS / Azure / Kubernetes)` / AWS ECS, Azure Container Apps, GCP Cloud Run), follow [docs/Cloud_Deployment_Guide.md](docs/Cloud_Deployment_Guide.md).
+For production containerization (CIS non-root `python:3.13-slim` + `HEALTHCHECK`), GitHub Actions `workflow_dispatch` releases (`action`, `rollback_tag`, `target_cloud` with `sbom.spdx.json` + keyless Sigstore `cosign` OIDC attestation), and multi-cloud deployment (`Standard Enterprise Cloud (AWS / Azure / Kubernetes)` / AWS ECS, Azure Container Apps, GCP Cloud Run), follow the step-by-step browser deploy, live `v1.0.0 -> v1.0.1` upgrade, and 1-click rollback runbook in [docs/Cloud_Deployment_Guide.md](docs/Cloud_Deployment_Guide.md).
 
 ---
 

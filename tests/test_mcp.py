@@ -783,3 +783,62 @@ def test_create_app_reuses_single_ledger_store_across_requests(
         for _ in range(3):
             assert client.get("/v1/ready").status_code == 200
     assert init_calls["count"] == 1
+
+
+def test_resources_read_rejects_traversal_and_nfkc_mismatch(tmp_path: Path) -> None:
+    """Verify resources/read rejects .. traversal, backslashes, and NFKC-denormalized URIs."""
+    settings = _make_settings(tmp_path)
+    store = AuditLedgerStore(
+        db_path=settings.db_path,
+        audit_log_dir=settings.audit_log_dir,
+        signing_secret=_SIGNING_SECRET,
+    )
+    keys = _setup_principals(store)
+    app = create_app(settings=settings, ledger_store=store)
+    headers = {"X-API-Key": _API_KEY, "X-Principal-Key": keys["tenant_a_req"]}
+
+    with TestClient(app) as client:
+        for bad_uri in (
+            "vendor://plans/../../etc/passwd",
+            "vendor://plans/..\\secret",
+            "vendor://plans/\uff50lan-001",
+        ):
+            res = client.post(
+                "/v1/messages",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 91,
+                    "method": "resources/read",
+                    "params": {"uri": bad_uri},
+                },
+            )
+            assert res.status_code in (200, 400)
+            assert res.json()["error"]["code"] == -32602
+
+
+def test_shared_mcp_key_fallback_flag(tmp_path: Path) -> None:
+    """Verify ALLOW_SHARED_MCP_KEY_FALLBACK allows/blocks requests without X-Principal-Key."""
+    blocked_settings = _make_settings(
+        tmp_path, require_auth=True, allow_shared_mcp_key_fallback=False
+    )
+    blocked_app = create_app(settings=blocked_settings)
+    with TestClient(blocked_app) as client:
+        res_401 = client.post(
+            "/v1/messages",
+            headers={"X-API-Key": _API_KEY},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        )
+        assert res_401.status_code == 401
+
+    allowed_settings = _make_settings(
+        tmp_path, require_auth=True, allow_shared_mcp_key_fallback=True
+    )
+    allowed_app = create_app(settings=allowed_settings)
+    with TestClient(allowed_app) as client:
+        res_200 = client.post(
+            "/v1/messages",
+            headers={"X-API-Key": _API_KEY},
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        )
+        assert res_200.status_code == 200

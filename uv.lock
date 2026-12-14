@@ -917,7 +917,7 @@ wheels = [
 
 [[package]]
 name = "vendor-risk-auditor"
-version = "1.0.1"
+version = "1.0.2"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

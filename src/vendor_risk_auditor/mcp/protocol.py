@@ -315,6 +315,8 @@ def dispatch_jsonrpc(
             return auth_err or jsonrpc_error(req_id, -32001, "Unauthorized.")
 
         uri = str(params.get("uri") or "")
+        if not uri or ".." in uri or "\\" in uri or normalize_nfkc(uri) != uri:
+            return jsonrpc_error(req_id, -32602, f"Invalid resource URI: {uri}")
         if uri == "vendor://audit/ledger":
             summary = store.get_audit_summary(resolved_principal.tenant_id)
             return {

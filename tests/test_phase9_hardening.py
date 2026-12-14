@@ -768,3 +768,50 @@ def test_cli_check_env_rejects_weak_secrets_and_future_schema(tmp_path: Path) ->
         },
     )
     assert res_same.exit_code != 0
+
+
+def test_rotation_max_age_enforced_when_timestamp_set(tmp_path: Path) -> None:
+    """Verify check-env fails closed when PLAN_SIGNING_SECRET_PREVIOUS exceeds max age."""
+    from datetime import UTC, datetime, timedelta
+
+    from click.testing import CliRunner
+
+    from vendor_risk_auditor.cli import main
+
+    runner = CliRunner()
+    expired_ts = (datetime.now(UTC) - timedelta(hours=30)).isoformat()
+    res_expired = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "prod-mcp-api-key-32-chars-min-00001",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "PLAN_SIGNING_SECRET_PREVIOUS": "prod-prev-secret-32-chars-min-00002",
+            "PLAN_SIGNING_ROTATION_MAX_AGE_HOURS": "24",
+            "PLAN_SIGNING_ROTATION_STARTED_AT": expired_ts,
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(tmp_path / "missing.db"),
+        },
+    )
+    assert res_expired.exit_code != 0
+    assert "rotation window exceeded" in res_expired.output
+
+    fresh_ts = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    res_fresh = runner.invoke(
+        main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "prod-mcp-api-key-32-chars-min-00001",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "PLAN_SIGNING_SECRET_PREVIOUS": "prod-prev-secret-32-chars-min-00002",
+            "PLAN_SIGNING_ROTATION_MAX_AGE_HOURS": "24",
+            "PLAN_SIGNING_ROTATION_STARTED_AT": fresh_ts,
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(tmp_path / "missing.db"),
+        },
+    )
+    assert res_fresh.exit_code == 0

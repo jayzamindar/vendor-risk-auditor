@@ -272,8 +272,6 @@ flowchart TD
 ├── modular_prompt.md              # Centralized 6-section operator prompt registry
 ├── BUILD_PROMPT.md                # Replayable Phase -1 to Phase 12 build prompt chain
 ├── AUDIT_REMEDIATION_LOG.md       # Phase completion, FinOps & security remediation trail
-├── Blueprint_Repo_Baseline_AuditReport.md   # Phase 0.1 pre-code baseline scorecard
-├── Blueprint_Production_Readiness_Report.md # Phase 10.2 8-pillar SRE readiness report
 └── Blueprint_Debug_Log.md         # Historical incident resolutions & edge-case traps
 ```
 
@@ -294,8 +292,6 @@ flowchart TD
 #### Governance, Study Guides, Evals & Audit Logs
 - [Master Engineering Handbook (`GEMINI.md`)](GEMINI.md) — Non-negotiable security invariants and engineering standards.
 - [Master Production Blueprint (`Enterprise_Blueprint.md`)](Enterprise_Blueprint.md) — Phase-by-phase build checklist and Definition of Done.
-- [Forensic Baseline Audit (`Blueprint_Repo_Baseline_AuditReport.md`)](Blueprint_Repo_Baseline_AuditReport.md) — Phase 0.1 10-dimension baseline scorecard.
-- [Production Readiness Report (`Blueprint_Production_Readiness_Report.md`)](Blueprint_Production_Readiness_Report.md) — Phase 10.2 8-pillar SRE Production Readiness Review (`100/100 PASS`).
 - [Executive Study Cheatsheet (`CHEATSHEET.md`)](CHEATSHEET.md) — 45-second screen-share hook, quick-recall table, trade-offs, and Principal AI Architect Q&As.
 - [Compact Repository Index (`PROJECT_MAP.md`)](PROJECT_MAP.md) — Module-to-symbol map for targeted context reads.
 - [Prompt Registry (`modular_prompt.md`)](modular_prompt.md) — Centralized versioned prompt catalog.
@@ -316,9 +312,15 @@ flowchart TD
 | `OPENROUTER_API_KEY` | Secondary OpenRouter fallback API key | Optional secondary cascade key |
 | `MCP_API_KEY` | Bearer/header token for SSE & HTTP endpoints | Required in production (`>= 32` chars); use `local-demo-key` for local tests |
 | `PLAN_SIGNING_SECRET` | HMAC-SHA256 key sealing every `AuditPlan` | Required in production (`>= 32` chars); use `local-demo-secret` for local tests |
+| `PLAN_SIGNING_SECRET_PREVIOUS` | Dual-key rotation previous HMAC secret | Optional during zero-downtime key rotation; must differ from `PLAN_SIGNING_SECRET` |
+| `PLAN_SIGNING_ROTATION_MAX_AGE_HOURS` | Max age (hours) for previous signing key | Default `24`; enforced by `check-env` when `PLAN_SIGNING_ROTATION_STARTED_AT` is set |
+| `PLAN_SIGNING_ROTATION_STARTED_AT` | ISO-8601 UTC rotation start timestamp | Optional; `check-env` fails closed if rotation exceeds `PLAN_SIGNING_ROTATION_MAX_AGE_HOURS` |
 | `VENDOR_RISK_AUDITOR_WEBHOOK_SECRET` | HMAC secret for outbound/A2A callbacks | Required for signed webhook / A2A peer callbacks |
+| `MAX_JSONRPC_BATCH_SIZE` | Max JSON-RPC requests per batch call | Default `10` (`1..100`) |
+| `SSE_DRAIN_TIMEOUT_SEC` | Graceful SSE stream drain timeout | Default `15.0` (`1.0..25.0`) |
+| `ALLOW_SHARED_MCP_KEY_FALLBACK` | Allow shared `MCP_API_KEY` without `X-Principal-Key` | Default `false` (fail-closed per-principal auth) |
 
-### Local Setup, CLI & Dual-Transport Quickstart (`v1.0.1`)
+### Local Setup, CLI & Dual-Transport Quickstart (`v1.0.2`)
 
 ```bash
 # 1. Create virtual environment and install in editable mode
@@ -329,10 +331,13 @@ pip install -e ".[dev]"
 # 2. Configure local .env (never commit .env to git)
 cp .env.example .env              # Windows PowerShell: Copy-Item .env.example .env
 
-# 3. Run an offline dry-run audit via CLI
+# 3. Run zero-trust preflight checks (secrets, key rotation, DB schema)
+vendor-risk-auditor check-env
+
+# 4. Run an offline dry-run audit via CLI
 vendor-risk-auditor audit --dry-run
 
-# 4. Start the MCP Server (choose SSE HTTP gateway or stdio JSON-RPC)
+# 5. Start the MCP Server (choose SSE HTTP gateway or stdio JSON-RPC)
 vendor-risk-auditor serve --transport sse
 # or: vendor-risk-auditor serve --transport stdio
 ```

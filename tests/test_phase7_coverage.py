@@ -528,3 +528,115 @@ def test_cli_audit_dry_run_and_serve_commands(
         res_sse = runner.invoke(cli_main, ["serve", "--transport", "sse"])
         assert res_sse.exit_code == 0
         mock_uvicorn.assert_called_once()
+
+
+def test_rag_same_chunk_id_isolated_across_tenants(tmp_path: Path) -> None:
+    """Verify rag_chunks composite PK (tenant_id, chunk_id) prevents cross-tenant overwrite."""
+    from vendor_risk_auditor.reasoner.rag import HybridRagRetriever
+
+    rag = HybridRagRetriever(db_path=tmp_path / "rag_iso.db")
+    sha_a = rag.ingest_chunk(
+        tenant_id="tenant_alpha",
+        chunk_id="soc2-p1",
+        page_number=1,
+        raw_text="Tenant Alpha SOC2 encryption at rest verified.",
+        embedding=[1.0, 0.0, 0.0],
+    )
+    sha_b = rag.ingest_chunk(
+        tenant_id="tenant_beta",
+        chunk_id="soc2-p1",
+        page_number=1,
+        raw_text="Tenant Beta unrelated compliance text.",
+        embedding=[0.0, 1.0, 0.0],
+    )
+    assert sha_a != sha_b
+
+    hits_a = rag.search(
+        tenant_id="tenant_alpha",
+        query="SOC2 encryption",
+        query_embedding=[1.0, 0.0, 0.0],
+        top_k=3,
+    )
+    assert len(hits_a) == 1
+    assert hits_a[0].tenant_id == "tenant_alpha"
+    assert hits_a[0].chunk_sha256 == sha_a
+    assert "Tenant Alpha" in hits_a[0].canonical_text
+
+    hits_b = rag.search(
+        tenant_id="tenant_beta",
+        query="compliance",
+        query_embedding=[0.0, 1.0, 0.0],
+        top_k=3,
+    )
+    assert len(hits_b) == 1
+    assert hits_b[0].tenant_id == "tenant_beta"
+    assert hits_b[0].chunk_sha256 == sha_b
+
+
+def test_rag_v1_to_v2_migration_preserves_chunks_and_cli_bad_timestamp(tmp_path: Path) -> None:
+    """Verify RAG v1->v2 schema migration preserves rows and CLI rejects bad rotation timestamp."""
+    import json as _json
+    import sqlite3
+
+    from vendor_risk_auditor.reasoner.rag import HybridRagRetriever
+
+    db_path = tmp_path / "rag_v1.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE rag_chunks (
+                chunk_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                page_number INTEGER NOT NULL,
+                chunk_sha256 TEXT NOT NULL,
+                canonical_text TEXT NOT NULL,
+                embedding_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO rag_chunks VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "legacy-1",
+                "tenant_alpha",
+                1,
+                "a" * 64,
+                "Legacy SOC2 encryption control",
+                _json.dumps([1.0, 0.0]),
+            ),
+        )
+        conn.execute("PRAGMA user_version = 1;")
+        conn.commit()
+    finally:
+        conn.close()
+
+    rag = HybridRagRetriever(db_path=db_path)
+    hits = rag.search(
+        tenant_id="tenant_alpha",
+        query="SOC2 encryption",
+        query_embedding=[1.0, 0.0],
+        top_k=3,
+    )
+    assert len(hits) == 1
+    assert hits[0].chunk_id == "legacy-1"
+
+    runner = CliRunner()
+    res_bad_ts = runner.invoke(
+        cli_main,
+        ["check-env"],
+        env={
+            "ENVIRONMENT": "production",
+            "REQUIRE_AUTH": "true",
+            "MCP_API_KEY": "prod-mcp-api-key-32-chars-min-00001",
+            "PLAN_SIGNING_SECRET": "prod-secret-32-chars-minimum-000001",
+            "PLAN_SIGNING_SECRET_PREVIOUS": "prod-prev-secret-32-chars-min-00002",
+            "PLAN_SIGNING_ROTATION_STARTED_AT": "not-a-timestamp",
+            "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET": "prod-webhook-32-chars-minimum-00001",
+            "DB_PATH": str(tmp_path / "missing.db"),
+        },
+    )
+    assert res_bad_ts.exit_code != 0
+    assert "invalid PLAN_SIGNING_ROTATION_STARTED_AT" in res_bad_ts.output

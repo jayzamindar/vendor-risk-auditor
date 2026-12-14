@@ -33,6 +33,7 @@ class PrincipalRecord(BaseModel):
     key_hash: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
     created_at_ms: int = Field(ge=0)
     revoked_at_ms: int | None = None
+    expires_at_ms: int | None = None
 
     @field_validator("principal_id", "tenant_id")
     @classmethod

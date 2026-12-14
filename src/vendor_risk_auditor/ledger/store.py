@@ -30,7 +30,7 @@ from vendor_risk_auditor.observability import ObservabilityManager
 _logger = logging.getLogger(__name__)
 _GENESIS_HASH = "0" * 64
 _MIN_SUPPORTED_SCHEMA_VERSION = 1
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 _AUDIT_LOG_DATE_RE = re.compile(r"^audit-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.jsonl$")
 
 
@@ -174,7 +174,8 @@ class AuditLedgerStore:
                                     roles_json TEXT NOT NULL,
                                     key_hash TEXT NOT NULL UNIQUE,
                                     created_at_ms INTEGER NOT NULL,
-                                    revoked_at_ms INTEGER
+                                    revoked_at_ms INTEGER,
+                                    expires_at_ms INTEGER
                                 )
                                 """
                             )
@@ -296,6 +297,15 @@ class AuditLedgerStore:
                                 conn.execute(
                                     "ALTER TABLE decision_ledger "
                                     "ADD COLUMN hmac_key_id TEXT NOT NULL DEFAULT '';"
+                                )
+                        if current_version < 5:
+                            p_cols = {
+                                str(r["name"])
+                                for r in conn.execute("PRAGMA table_info(api_principals);")
+                            }
+                            if "expires_at_ms" not in p_cols:
+                                conn.execute(
+                                    "ALTER TABLE api_principals ADD COLUMN expires_at_ms INTEGER;"
                                 )
                         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION};")
                         conn.execute("COMMIT;")
@@ -502,6 +512,7 @@ class AuditLedgerStore:
         tenant_id: str,
         roles: tuple[PrincipalRole, ...],
         raw_key: str,
+        expires_at_ms: int | None = None,
     ) -> PrincipalRecord:
         """Register an API principal with SHA-256 hashed X-Principal-Key."""
         safe_principal = validate_safe_identifier(principal_id, "principal_id")
@@ -518,8 +529,8 @@ class AuditLedgerStore:
                         """
                         INSERT OR REPLACE INTO api_principals (
                             principal_id, tenant_id, roles_json, key_hash,
-                            created_at_ms, revoked_at_ms
-                        ) VALUES (?, ?, ?, ?, ?, NULL)
+                            created_at_ms, revoked_at_ms, expires_at_ms
+                        ) VALUES (?, ?, ?, ?, ?, NULL, ?)
                         """,
                         (
                             safe_principal,
@@ -527,6 +538,7 @@ class AuditLedgerStore:
                             json.dumps(list(roles)),
                             key_hash,
                             now_ms,
+                            expires_at_ms,
                         ),
                     )
                     conn.execute("COMMIT;")
@@ -543,27 +555,34 @@ class AuditLedgerStore:
             key_hash=key_hash,
             created_at_ms=now_ms,
             revoked_at_ms=None,
+            expires_at_ms=expires_at_ms,
         )
 
     def authenticate_principal(self, raw_key: str) -> PrincipalRecord | None:
-        """Lock-free MVCC lookup of an active principal by X-Principal-Key."""
+        """Lock-free MVCC lookup of an active, non-expired principal by X-Principal-Key."""
         if not raw_key:
             return None
         presented_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
         conn = self._connect()
         try:
             row = conn.execute(
                 """
                 SELECT principal_id, tenant_id, roles_json, key_hash,
-                       created_at_ms, revoked_at_ms
+                       created_at_ms, revoked_at_ms, expires_at_ms
                 FROM api_principals
-                WHERE key_hash = ? AND revoked_at_ms IS NULL
+                WHERE key_hash = ?
+                  AND revoked_at_ms IS NULL
+                  AND (expires_at_ms IS NULL OR expires_at_ms > ?)
                 """,
-                (presented_hash,),
+                (presented_hash, now_ms),
             ).fetchone()
             if row is None:
                 return None
             if not hmac.compare_digest(str(row["key_hash"]), presented_hash):
+                return None
+            exp_val = row["expires_at_ms"]
+            if exp_val is not None and now_ms >= int(exp_val):
                 return None
             roles_list = json.loads(str(row["roles_json"]))
             return PrincipalRecord(
@@ -573,6 +592,7 @@ class AuditLedgerStore:
                 key_hash=str(row["key_hash"]),
                 created_at_ms=int(row["created_at_ms"]),
                 revoked_at_ms=row["revoked_at_ms"],
+                expires_at_ms=int(exp_val) if exp_val is not None else None,
             )
         finally:
             conn.close()

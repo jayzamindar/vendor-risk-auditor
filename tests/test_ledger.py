@@ -103,7 +103,7 @@ def test_schema_migration_wal_mvcc_and_checkpoints(tmp_path: Path) -> None:
         conn.close()
 
     assert str(mode).lower() == "wal"
-    assert int(version) == 4
+    assert int(version) == 5
     assert {
         "audit_plans",
         "decision_ledger",
@@ -476,3 +476,56 @@ def test_ledger_store_fails_closed_on_unsupported_future_schema_version(
             audit_log_dir=tmp_path / "audit_logs",
             signing_secret="secret-32-chars-minimum-00000001",
         )
+
+
+def test_principal_expiration_enforced_without_stale_cache(tmp_path: Path) -> None:
+    """Verify expired api_principals are rejected immediately via live SQLite MVCC."""
+    import time
+
+    store = AuditLedgerStore(
+        db_path=tmp_path / "ledger.db",
+        audit_log_dir=tmp_path / "audit_logs",
+        signing_secret=_TEST_SECRET,
+    )
+    now_ms = int(time.time() * 1000)
+    store.register_principal(
+        principal_id="expired-user",
+        tenant_id="tenant-alpha",
+        roles=("requester",),
+        raw_key="expired-key-12345",
+        expires_at_ms=now_ms - 10_000,
+    )
+    store.register_principal(
+        principal_id="active-user",
+        tenant_id="tenant-alpha",
+        roles=("requester",),
+        raw_key="active-key-12345",
+        expires_at_ms=now_ms + 60_000,
+    )
+
+    assert store.authenticate_principal("expired-key-12345") is None
+    active = store.authenticate_principal("active-key-12345")
+    assert active is not None
+    assert active.principal_id == "active-user"
+
+
+def test_ten_parallel_writers_preserve_hash_chain(tmp_path: Path) -> None:
+    """Verify >= 10 concurrent writers preserve decision_ledger hash chain integrity."""
+    store = AuditLedgerStore(
+        db_path=tmp_path / "concurrent_10.db",
+        audit_log_dir=tmp_path / "audit_logs",
+        signing_secret=_TEST_SECRET,
+    )
+
+    def _write_plan(idx: int) -> bool:
+        plan = _make_signed_plan(plan_id=f"plan-parallel-{idx:03d}", risk_score=2)
+        _, created = store.record_plan_idempotent(plan)
+        return created
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(_write_plan, range(10)))
+
+    assert all(results)
+    ok_chain, err_chain = store.verify_decision_ledger_chain()
+    assert ok_chain is True
+    assert err_chain is None

@@ -76,6 +76,16 @@ def _is_blocked_ip(ip_str: str) -> bool:
     )
 
 
+def _is_obfuscated_ip_hostname(hostname: str) -> bool:
+    """Detect decimal, hex, or octal IPv4 obfuscation (e.g. 2130706433, 0x7f000001)."""
+    if hostname.isdigit() or hostname.startswith("0x"):
+        return True
+    labels = hostname.split(".")
+    if labels and all(lbl.startswith("0x") or lbl.isdigit() for lbl in labels):
+        return any(lbl.startswith("0x") or (len(lbl) > 1 and lbl.startswith("0")) for lbl in labels)
+    return False
+
+
 def resolve_and_pin_a2a_url(
     url: str,
     *,
@@ -88,9 +98,15 @@ def resolve_and_pin_a2a_url(
     if parsed.scheme.lower() not in allowed_schemes:
         return False, None, f"Disallowed URL scheme '{parsed.scheme}'."
 
+    if parsed.username is not None or parsed.password is not None:
+        return False, None, "Disallowed userinfo in outbound target_url."
+
     hostname = (parsed.hostname or "").strip().lower()
     if not hostname:
         return False, None, "Missing hostname in target_url."
+
+    if _is_obfuscated_ip_hostname(hostname):
+        return False, None, f"Blocked obfuscated numeric IP hostname '{hostname}'."
 
     if (
         hostname in _BLOCKED_HOSTNAMES
@@ -159,7 +175,8 @@ def dispatch_a2a_callback(
     ip_host = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
     netloc = f"{ip_host}:{parsed.port}" if parsed.port else ip_host
     pinned_url = urlunparse(parsed._replace(netloc=netloc))
-    headers = {"Host": parsed.netloc}
+    host_header = f"{orig_hostname}:{parsed.port}" if parsed.port else orig_hostname
+    headers = {"Host": host_header}
     extensions = {"sni_hostname": orig_hostname} if parsed.scheme.lower() == "https" else {}
 
     if http_client is not None:
@@ -169,6 +186,7 @@ def dispatch_a2a_callback(
             headers=headers,
             extensions=extensions,
             timeout=timeout_sec,
+            follow_redirects=False,
         )
     with httpx.Client(timeout=timeout_sec, follow_redirects=False) as client:
         return client.post(pinned_url, json=payload, headers=headers, extensions=extensions)

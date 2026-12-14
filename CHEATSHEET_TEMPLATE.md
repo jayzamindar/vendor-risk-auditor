@@ -35,16 +35,17 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 | `cli.py` | Console entrypoint (`vendor-risk-auditor`) | Validates inputs fail-closed and exposes operational/serve commands |
 | `skills/` | Portable Agent Skills (`SKILL.md` manifests) | Path-traversal-guarded skill loading (`Path.resolve().is_relative_to()`), symlink rejection, `exec()`/`eval()` ban, & explicit `encoding="utf-8"` |
 | `evals/` | `golden_cases.json` & `ScriptedAnswerLLM` trajectory evals | Deterministic tool-call trajectory assertions, parallel eval grids + scorecard export, & 1–5 LLM-as-a-Judge |
-| `Governance Ledgers` | `BUILD_PROMPT.md`, `Blueprint_Debug_Log.md`, `docs/Business_Brief_Questions.md` | Incremental per-phase prompt replay, 102 historical loophole defenses, & versioned `CR-000` stakeholder sign-off |
+| `Governance Ledgers` | `BUILD_PROMPT.md`, `Blueprint_Debug_Log.md`, `docs/Business_Brief_Questions.md` | Incremental per-phase prompt replay, 108 historical loophole defenses, & versioned `CR-000` stakeholder sign-off |
 
-### 2a. v1.6.5–v1.7.2 Retrieval, HITL, Semantic Cache & Packaging Defenses
+### 2a. v1.6.5–v1.7.5 Retrieval, HITL, Semantic Cache, Tenancy & Packaging Defenses
 
 | Capability / Failure Mode | Deterministic Guardrail Defense | Enforcement Location |
 |---|---|---|
 | **Hybrid Retrieval (RRF) & Citation Grounding** | `SQLite FTS5` lexical + vector similarity (`k=60`) requiring exact `chunk_id` and `(start_offset, end_offset)`; fails closed (`UNGROUNDED_CITATION`) on unverified claims | `ledger/` & `guardrails/` |
 | **Stateful HITL Interrupt & Resume Checkpointing** | SQLite WAL `hitl_checkpoints` (`checkpoint_id`, `plan_id`, `reviewer_id`, `approval_token_hash`, `checkpoint_signature`, `<=300s` TTL, SoD `reviewer_id != requester_id`) for Tier 3+ (`Risk 3–4`) resumed atomically via `POST /v1/plans/{plan_id}/resume` | `ledger/` & `mcp/` |
 | **Tenant-Scoped Semantic Cache & Vector Guards** | SQLite WAL `semantic_cache` partitioned by `(tenant_id, embedding_model_id, policy_version_hash)`, NFKC SHA-256 + finite/non-zero cosine `>= 0.96`, `SEMANTIC_CACHE_TTL_SEC=3600`, `SEMANTIC_CACHE_MAX_ENTRIES=1000` (`SEMANTIC_CACHE_GLOBAL_MAX_ENTRIES=5000`), and `Risk >= 3` bypass | `ledger/`, `reasoner/` & `guardrails/` |
-| **Packaging Security, Zero-Trust Secrets & 1-Click Rollback** | CIS `10001:10001`, `read_only`, `cap_drop: ["ALL"]`, `no-new-privileges`, `.dockerignore`/`.claudeignore`/`.cursorignore` firewalls, `check-env` preflight, `.github/workflows/release-container.yml` (40-char SHA-pinned actions, `permissions:`, SBOM/`cosign` `@sha256:` attestation, `/v1/health` probe, `rollback_tag` semver + `sha256:` digest), `PLAN_SIGNING_SECRET_PREVIOUS` dual-key rotation, & `tests/test_deploy_manifests.py` | `deploy/`, `.github/workflows/` & `tests/` |
+| **Packaging Security, Zero-Trust Secrets & 1-Click Rollback** | CIS `10001:10001`, `read_only`, `--tmpfs uid=10001,gid=10001`, `cap_drop: ["ALL"]`, `no-new-privileges`, `.dockerignore`/`.claudeignore`/`.cursorignore` firewalls, `check-env` preflight, `.github/workflows/release-container.yml` (live `gh api` 40-char Node 24 SHA-pinned actions, zero `${{ secrets.* }}` in `if:`, `permissions:`, SBOM/`cosign` `@sha256:` attestation, `/v1/health` probe, `rollback_tag` semver + `sha256:` digest), `PLAN_SIGNING_SECRET_PREVIOUS` dual-key rotation, & `tests/test_deploy_manifests.py` | `deploy/`, `.github/workflows/` & `tests/` |
+| **Multi-Principal Tenancy & Append-Only Ledger** | DB-backed `api_principals` (`X-Principal-Key` + `expires_at_ms` + zero-stale-cache + tenant-scoped `vendor://` URI isolation) & hash-chained `decision_ledger` (`BEFORE UPDATE`/`DELETE` abort triggers, `hmac_key_id` key-epoch verification, & `FileLock` + `BEGIN IMMEDIATE` atomicity) | `ledger/`, `mcp/` & `governance/modules/tenancy_and_ledger.md` |
 
 ---
 

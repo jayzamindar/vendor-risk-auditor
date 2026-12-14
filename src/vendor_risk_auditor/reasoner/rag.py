@@ -25,7 +25,7 @@ _FTS5_OPERATOR_WORDS = frozenset({"AND", "OR", "NOT", "NEAR"})
 _TOKEN_EXTRACT_RE = re.compile(r"[A-Za-z0-9_]+")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
-_RAG_SCHEMA_VERSION = 1
+_RAG_SCHEMA_VERSION = 2
 
 
 class RetrievedChunk(BaseModel):
@@ -138,18 +138,47 @@ class HybridRagRetriever:
                 if current_version < _RAG_SCHEMA_VERSION:
                     conn.execute("BEGIN IMMEDIATE;")
                     try:
-                        conn.execute(
-                            """
-                            CREATE TABLE IF NOT EXISTS rag_chunks (
-                                chunk_id TEXT PRIMARY KEY,
-                                tenant_id TEXT NOT NULL,
-                                page_number INTEGER NOT NULL,
-                                chunk_sha256 TEXT NOT NULL,
-                                canonical_text TEXT NOT NULL,
-                                embedding_json TEXT NOT NULL
+                        if current_version == 0:
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS rag_chunks (
+                                    chunk_id TEXT NOT NULL,
+                                    tenant_id TEXT NOT NULL,
+                                    page_number INTEGER NOT NULL,
+                                    chunk_sha256 TEXT NOT NULL,
+                                    canonical_text TEXT NOT NULL,
+                                    embedding_json TEXT NOT NULL,
+                                    PRIMARY KEY (tenant_id, chunk_id)
+                                )
+                                """
                             )
-                            """
-                        )
+                        else:
+                            conn.execute(
+                                """
+                                CREATE TABLE IF NOT EXISTS rag_chunks_v2 (
+                                    chunk_id TEXT NOT NULL,
+                                    tenant_id TEXT NOT NULL,
+                                    page_number INTEGER NOT NULL,
+                                    chunk_sha256 TEXT NOT NULL,
+                                    canonical_text TEXT NOT NULL,
+                                    embedding_json TEXT NOT NULL,
+                                    PRIMARY KEY (tenant_id, chunk_id)
+                                )
+                                """
+                            )
+                            conn.execute(
+                                """
+                                INSERT OR IGNORE INTO rag_chunks_v2 (
+                                    chunk_id, tenant_id, page_number, chunk_sha256,
+                                    canonical_text, embedding_json
+                                )
+                                SELECT chunk_id, tenant_id, page_number, chunk_sha256,
+                                       canonical_text, embedding_json
+                                FROM rag_chunks
+                                """
+                            )
+                            conn.execute("DROP TABLE rag_chunks;")
+                            conn.execute("ALTER TABLE rag_chunks_v2 RENAME TO rag_chunks;")
                         conn.execute(
                             """
                             CREATE INDEX IF NOT EXISTS idx_rag_chunks_tenant
@@ -200,10 +229,15 @@ class HybridRagRetriever:
                     )
                     conn.execute(
                         """
-                        INSERT OR REPLACE INTO rag_chunks (
+                        INSERT INTO rag_chunks (
                             chunk_id, tenant_id, page_number, chunk_sha256,
                             canonical_text, embedding_json
                         ) VALUES (?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(tenant_id, chunk_id) DO UPDATE SET
+                            page_number = excluded.page_number,
+                            chunk_sha256 = excluded.chunk_sha256,
+                            canonical_text = excluded.canonical_text,
+                            embedding_json = excluded.embedding_json
                         """,
                         (
                             chunk_id,

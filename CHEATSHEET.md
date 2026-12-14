@@ -33,7 +33,7 @@ Use this 4-step walkthrough when presenting `Vendor Risk Auditor` in an architec
 | `ledger/` | SQLite WAL, `api_principals`, `hitl_checkpoints` & `decision_ledger` | `PRAGMA journal_mode=WAL;`, per-op `FileLock` writes, MVCC reads, hash-chained `decision_ledger` (`2555d`, `ADV-008`) |
 | `mcp/` | Dual-transport gateway (`stdio` JSON-RPC 2.0 & Starlette SSE) | `MCP_API_KEY` + `X-Principal-Key` tenancy (`ADV-007`), `SensitiveQueryParamFilter`, 10MB streaming body cap (HTTP 413) |
 | `observability.py` | OpenTelemetry spans, metrics, and structured JSON logs | Scrubs `?apiKey=...` and secret headers before log emission |
-| `cli.py` | Console entrypoint (`vendor-risk-auditor`) | Validates inputs fail-closed and exposes operational/serve commands |
+| `cli.py` | Console entrypoint (`vendor-risk-auditor`) | Exposes `check-env` (secrets, `PLAN_SIGNING_SECRET_PREVIOUS`, `PLAN_SIGNING_ROTATION_MAX_AGE_HOURS`, `PLAN_SIGNING_ROTATION_STARTED_AT`, `ALLOW_SHARED_MCP_KEY_FALLBACK`, DB schema), `audit`, and `serve` (`MAX_JSONRPC_BATCH_SIZE`, `SSE_DRAIN_TIMEOUT_SEC`) |
 | `skills/` | Portable Agent Skills (`SKILL.md` manifests) | Path-traversal-guarded skill loading (`Path.resolve().is_relative_to()`), symlink rejection, `exec()`/`eval()` ban, & explicit `encoding="utf-8"` |
 | `evals/` | `golden_cases.json` & `ScriptedAnswerLLM` trajectory evals | Deterministic tool-call trajectory assertions, parallel eval grids + scorecard export, & 1–5 LLM-as-a-Judge |
 | `Governance Ledgers` | `BUILD_PROMPT.md`, `Blueprint_Debug_Log.md`, `docs/Business_Brief_Questions.md` | Incremental per-phase prompt replay, 90 historical loophole defenses, & versioned `CR-000` stakeholder sign-off |

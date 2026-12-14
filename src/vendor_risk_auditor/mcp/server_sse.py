@@ -151,6 +151,15 @@ async def _resolve_http_principal(
     x_principal_key: str | None,
 ) -> PrincipalRecord | None:
     if not x_principal_key:
+        if settings.allow_shared_mcp_key_fallback:
+            return PrincipalRecord(
+                principal_id="shared-mcp-fallback",
+                tenant_id="default-tenant",
+                roles=("requester", "reviewer"),
+                key_hash="0" * 64,
+                created_at_ms=0,
+                revoked_at_ms=None,
+            )
         if settings.require_auth or settings.environment == "production":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

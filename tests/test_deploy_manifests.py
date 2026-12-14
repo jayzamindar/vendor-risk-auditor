@@ -20,7 +20,7 @@ def test_docker_compose_prod_cis_hardening() -> None:
     assert svc["read_only"] is True
     assert svc["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in svc["security_opt"]
-    assert "/tmp:rw,noexec,nosuid,size=64m" in svc["tmpfs"]
+    assert "/tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001" in svc["tmpfs"]
     assert svc["mem_limit"] == "2048m"
 
     env = svc["environment"]
@@ -214,3 +214,81 @@ def test_context_firewalls_block_secrets_db_and_forensics() -> None:
         text = (REPO_ROOT / name).read_text(encoding="utf-8")
         for pattern in (".env*", "*.pem", "*.key", "data/", "*.db*", "audit_logs/", "Forensics.md"):
             assert pattern in text, f"{name} missing {pattern}"
+
+
+def test_k8s_deployment_hardening() -> None:
+    """Verify deploy/k8s-deployment.yaml enforces Recreate, 10001, RO root, 2048Mi, and probes."""
+    k8s_path = REPO_ROOT / "deploy" / "k8s-deployment.yaml"
+    data = yaml.safe_load(k8s_path.read_text(encoding="utf-8"))
+
+    assert data["spec"]["strategy"]["type"] == "Recreate"
+    pod_sec = data["spec"]["template"]["spec"]["securityContext"]
+    assert pod_sec["runAsNonRoot"] is True
+    assert pod_sec["runAsUser"] == 10001
+    assert pod_sec["runAsGroup"] == 10001
+    assert pod_sec["fsGroup"] == 10001
+
+    container = data["spec"]["template"]["spec"]["containers"][0]
+    assert "@sha256:" in container["image"]
+    assert container["resources"]["limits"]["memory"] == "2048Mi"
+
+    c_sec = container["securityContext"]
+    assert c_sec["runAsNonRoot"] is True
+    assert c_sec["runAsUser"] == 10001
+    assert c_sec["readOnlyRootFilesystem"] is True
+    assert c_sec["allowPrivilegeEscalation"] is False
+    assert c_sec["capabilities"]["drop"] == ["ALL"]
+
+    assert container["livenessProbe"]["httpGet"]["path"] == "/v1/health"
+    assert container["readinessProbe"]["httpGet"]["path"] == "/v1/ready"
+
+    env_map = {item["name"]: item for item in container["env"]}
+    for secret_key in (
+        "MCP_API_KEY",
+        "PLAN_SIGNING_SECRET",
+        "VENDOR_RISK_AUDITOR_WEBHOOK_SECRET",
+    ):
+        assert env_map[secret_key]["valueFrom"]["secretKeyRef"]["key"] == secret_key
+
+
+def test_dockerfiles_pin_sha256_base_images() -> None:
+    """Verify Dockerfile and deploy/Dockerfile.serverless pin immutable @sha256 base images."""
+    import re
+
+    from_re = re.compile(r"^FROM\s+\S+@sha256:[a-f0-9]{64}(\s+AS\s+\w+)?$")
+    for rel in ("Dockerfile", "deploy/Dockerfile.serverless"):
+        lines = (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines()
+        from_lines = [line.strip() for line in lines if line.strip().startswith("FROM ")]
+        assert len(from_lines) >= 2
+        for line in from_lines:
+            assert from_re.match(line), f"{rel} has unpinned FROM: {line}"
+
+
+def test_docker_compose_prod_tmpfs_uid_gid() -> None:
+    """Verify docker-compose.prod.yml /tmp tmpfs specifies uid=10001,gid=10001."""
+    compose_path = REPO_ROOT / "docker-compose.prod.yml"
+    data = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    svc = data["services"]["vendor-risk-auditor"]
+    assert "/tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001" in svc["tmpfs"]
+
+
+def test_markdown_relative_links_exist() -> None:
+    """Verify README.md, CHEATSHEET.md, and docs/*.md contain zero broken relative links."""
+    import re
+
+    link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+    md_files = [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "CHEATSHEET.md",
+        *sorted((REPO_ROOT / "docs").glob("*.md")),
+    ]
+    for md_path in md_files:
+        text = md_path.read_text(encoding="utf-8")
+        for raw_target in link_re.findall(text):
+            target = raw_target.strip().split("#", 1)[0]
+            if not target or target.startswith(
+                ("http://", "https://", "mailto:", "vendor://", "file://")
+            ):
+                continue
+            resolved = (md_path.parent / target).resolve()
+            assert resolved.exists(), f"{md_path.name} has broken relative link: {raw_target}"

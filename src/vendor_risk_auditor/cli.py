@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 import click
@@ -36,6 +38,27 @@ def run_env_preflight(settings: Settings) -> list[str]:
                     "Fail-closed preflight error: PLAN_SIGNING_SECRET_PREVIOUS must differ "
                     "from PLAN_SIGNING_SECRET."
                 )
+            started_raw = (
+                settings.plan_signing_rotation_started_at
+                or os.environ.get("PLAN_SIGNING_SECRET_CREATED_AT", "")
+            ).strip()
+            if started_raw:
+                try:
+                    started_dt = datetime.fromisoformat(started_raw.replace("Z", "+00:00"))
+                    if started_dt.tzinfo is None:
+                        started_dt = started_dt.replace(tzinfo=UTC)
+                except ValueError as exc:
+                    raise RuntimeError(
+                        "Fail-closed preflight error: invalid PLAN_SIGNING_ROTATION_STARTED_AT "
+                        f"timestamp '{started_raw}'."
+                    ) from exc
+                age_hours = (datetime.now(UTC) - started_dt).total_seconds() / 3600.0
+                if age_hours > float(settings.plan_signing_rotation_max_age_hours):
+                    raise RuntimeError(
+                        "Fail-closed preflight error: PLAN_SIGNING_SECRET_PREVIOUS rotation "
+                        f"window exceeded ({age_hours:.1f}h > "
+                        f"{settings.plan_signing_rotation_max_age_hours}h)."
+                    )
             warnings.append(
                 "PLAN_SIGNING_SECRET_PREVIOUS is active; retire within "
                 f"{settings.plan_signing_rotation_max_age_hours}h."
@@ -62,9 +85,19 @@ def run_env_preflight(settings: Settings) -> list[str]:
                     "SELECT name FROM sqlite_master WHERE type='table' AND name='api_principals'"
                 ).fetchone()
                 if tbl is not None:
-                    cnt_row = conn.execute(
-                        "SELECT COUNT(*) FROM api_principals WHERE revoked_at_ms IS NULL"
-                    ).fetchone()
+                    p_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(api_principals);")}
+                    if "expires_at_ms" in p_cols:
+                        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+                        cnt_row = conn.execute(
+                            "SELECT COUNT(*) FROM api_principals "
+                            "WHERE revoked_at_ms IS NULL "
+                            "AND (expires_at_ms IS NULL OR expires_at_ms > ?)",
+                            (now_ms,),
+                        ).fetchone()
+                    else:
+                        cnt_row = conn.execute(
+                            "SELECT COUNT(*) FROM api_principals WHERE revoked_at_ms IS NULL"
+                        ).fetchone()
                     if int(cnt_row[0]) < 1:
                         warnings.append(
                             "No active api_principals rows found; ensure bootstrap principal "

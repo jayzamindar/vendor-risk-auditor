@@ -91,5 +91,5 @@ All instrumentation references in this manual map directly to shipped modules:
 - Deployment & IAM/Secret Rotation: [`Cloud_Deployment_Guide.md`](Cloud_Deployment_Guide.md)
 - Ephemeral vs. Persistent Ledger Operations: [`EPHEMERAL_LEDGER_GUIDE.md`](EPHEMERAL_LEDGER_GUIDE.md)
 - Manual API & CLI Verification: [`MANUAL_TESTING_GUIDE.md`](MANUAL_TESTING_GUIDE.md)
-- Production Readiness Sign-Off: [`Blueprint_Production_Readiness_Report.md`](../Blueprint_Production_Readiness_Report.md)
+- Production Remediation & Audit Log: [`AUDIT_REMEDIATION_LOG.md`](../AUDIT_REMEDIATION_LOG.md)
 - Master Architecture & Constitutional Invariants: [`README.md`](../README.md) | [`GEMINI.md`](../GEMINI.md)

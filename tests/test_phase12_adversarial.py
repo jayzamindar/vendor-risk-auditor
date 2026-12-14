@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 
 from vendor_risk_auditor.config import Settings
 from vendor_risk_auditor.guardrails.quarantine import GuardrailEngine, validate_citation_span
@@ -190,3 +191,44 @@ def test_soc2_and_bridge_letter_exact_boundary_thresholds() -> None:
     findings = evaluate_soc2_rules(fail_bridge_91)
     assert len(findings) == 1
     assert findings[0].rule_id == "SOC2-003"
+
+
+def test_a2a_blocks_userinfo_decimal_ip_and_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify A2A blocks userinfo, decimal/hex IP literals, and enforces follow_redirects=False."""
+    from vendor_risk_auditor.mcp.a2a import dispatch_a2a_callback, validate_outbound_a2a_url
+
+    for bad_url in (
+        "https://user:secret@peer.example/cb",
+        "https://2130706433/cb",
+        "https://0x7f000001/cb",
+        "https://0177.0.0.1/cb",
+    ):
+        ok, err = validate_outbound_a2a_url(bad_url, is_production=True)
+        assert ok is False
+        assert err is not None
+
+    seen: dict[str, Any] = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen["host"] = request.headers.get("host")
+        return httpx.Response(200, json={"status": "ok"})
+
+    class _CheckingClient(httpx.Client):
+        def post(self, *args: Any, **kwargs: Any) -> httpx.Response:
+            seen["follow_redirects"] = kwargs.get("follow_redirects")
+            return super().post(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "vendor_risk_auditor.mcp.a2a.socket.getaddrinfo",
+        lambda host, port: [(2, 1, 6, "", ("93.184.216.34", port))],
+    )
+    with _CheckingClient(transport=httpx.MockTransport(_handler)) as client:
+        resp = dispatch_a2a_callback(
+            "https://peer.example:8443/cb",
+            {"ping": True},
+            is_production=True,
+            http_client=client,
+        )
+    assert resp.status_code == 200
+    assert seen["host"] == "peer.example:8443"
+    assert seen["follow_redirects"] is False
